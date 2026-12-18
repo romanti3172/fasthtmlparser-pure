@@ -26,6 +26,15 @@ from ._api import (
     html_to_text,
     html_to_text_line_breaks,
     parse,
+    sanitize_html,
+)
+from ._sanitize import (
+    ALLOWED_ATTRIBUTES as SANITIZE_ALLOWED_ATTRIBUTES,
+    ALLOWED_CSS_PROPERTIES as SANITIZE_ALLOWED_CSS_PROPERTIES,
+    ALLOWED_SCHEMES as SANITIZE_ALLOWED_SCHEMES,
+    ALLOWED_TAGS as SANITIZE_ALLOWED_TAGS,
+    REMOVED_WITH_CONTENT as SANITIZE_REMOVED_WITH_CONTENT,
+    URL_ATTRIBUTES as SANITIZE_URL_ATTRIBUTES,
 )
 
 __version__ = "0.1.5"
@@ -44,4 +53,11 @@ __all__ = [
     "html_to_text",
     "html_to_text_line_breaks",
     "parse",
+    "sanitize_html",
+    "SANITIZE_ALLOWED_ATTRIBUTES",
+    "SANITIZE_ALLOWED_CSS_PROPERTIES",
+    "SANITIZE_ALLOWED_SCHEMES",
+    "SANITIZE_ALLOWED_TAGS",
+    "SANITIZE_REMOVED_WITH_CONTENT",
+    "SANITIZE_URL_ATTRIBUTES",
 ]

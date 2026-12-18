@@ -14,10 +14,21 @@
   their language, links and images (absolute when the document has a URL, lazy images from `data-src`), GitHub tables
   with `colspan` / `rowspan` (layout tables as blocks); text is escaped only where Markdown would read it as its own.
   Keyword options `links=True`, `images=True`. One pass over the tags, linear time on any markup.
+- `Document.sanitize()`, `Node.sanitize()` and `sanitize_html(html)`: an allowlist HTML sanitizer, the output of
+  z3l.FastHtmlParser's `Sanitize()` char for char. Only the allowed tags, attributes, URL schemes and plain CSS
+  properties are kept; event handlers, `srcdoc`, `script`, `style`, `template`, `svg`, `math` and the other tags whose
+  content a browser does not read as HTML never are; the result is written anew (lower-case tags, quoted and escaped
+  values, every element closed). Keyword options `allowed_tags`, `allowed_attributes`, `url_attributes`,
+  `allowed_schemes`, `allowed_css_properties`, `removed_with_content` (sets that replace the defaults, exported as the
+  `SANITIZE_*` frozensets), `allow_data_attributes`, `allow_data_images`, `absolute_urls`, `link_rel`. Linear time on
+  any markup.
+- A relative link that ends with an empty fragment (`#`, `page#`) keeps its `#` when it is resolved, as System.Uri
+  does (it got the page's own fragment, or none).
 - `href`, `src` and the form `action` resolve relative links that net/url refused as System.Uri does: with control
   chars, with a ':' in the first segment that ends no scheme (`java script:x`), with a lone `%` (`50%` -> `50%25`); and
   a path with a space keeps its parentheses (`/a b/c(d)`, not `c%28d%29`).
 - Checked against z3l.FastHtmlParser (.NET) 1.9.2: `tools/conformance` (a copy of the tool of the .NET repository)
-  writes `testdata/features`; `tests/test_conformance_features.py` compares the attributes, forms, `form()` and the
-  Markdown of 613 pages. `tests/test_markdown.py` has the Markdown unit and hardening tests of the .NET version and
-  the saved Markdown of the test pages. The data is not in the wheel or the sdist.
+  writes `testdata/features`; `tests/test_conformance_features.py` compares the attributes, forms, `form()`, the
+  Markdown and the sanitized HTML of 613 pages. `tests/test_markdown.py` has the Markdown unit and hardening tests of
+  the .NET version and the saved Markdown of the test pages; `tests/test_sanitize.py` the sanitizer's (XSS vectors,
+  hostile markup in linear time, random markup that must stay safe and give the same result when sanitized again). The data is not in the wheel or the sdist.
