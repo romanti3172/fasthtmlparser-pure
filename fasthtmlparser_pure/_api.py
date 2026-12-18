@@ -5,10 +5,11 @@ import threading
 
 from . import _attrs as at
 from . import _decode as dec
+from . import _forms
 from . import _links
 from . import _text
 from ._chars import SPACE, ByteOffsets, ascii_lower, trim_range
-from ._css import CssMatcher, CssSelectorError, CssTree
+from ._css import CssMatcher, CssSelectorError, CssTree, element_at
 from ._parser import BOM, COMMENT, NAMES, is_raw_text, parse_tags
 from ._query import ANY, Query
 from ._xpath import XPathError, XPathMatcher
@@ -299,6 +300,10 @@ class Document:
         v = _xpath(expression).value(self, None)
         return "" if v is None else v
 
+    def forms(self):
+        """All forms of the document, in document order."""
+        return [Form(Node(self, i)) for i in _forms.forms(self, 0, INF)]
+
 
 class Node:
     """One tag of a document. Positions (pos) are byte offsets into the UTF-8 source.
@@ -381,6 +386,29 @@ class Node:
             key = name.lower()
             if key not in out:
                 out[key] = at.attr_value(d, i, ascii_lower(name))
+        return out
+
+    def attributes(self):
+        """All attributes in source order, as a browser reads them: names in lower case, values decoded, and of
+        attributes with the same name only the first one (<a id=1 ID=2> has one id, "1"). Empty for a comment, a
+        doctype or an XML declaration."""
+        d = self._doc
+        i = self._i
+        out = []
+        if not element_at(d, i):
+            return out
+        src = d.src
+        seen = set()
+        s = at.AttrScanner(d, i)
+        while s.next():
+            name = _lower_name(s.name())
+            if name in seen:
+                continue
+            seen.add(name)
+            vs = s.value_start
+            raw = "" if vs < 0 else src[vs:vs + s.value_length]
+            value = dec.decode(raw, True) if "&" in raw or "\r" in raw else raw
+            out.append(Attribute(name, value, src, vs, s.value_length))
         return out
 
     def attr(self, name):
@@ -569,6 +597,19 @@ class Node:
         v = _xpath(expression).value(self._doc, self._i)
         return "" if v is None else v
 
+    # ----- forms -----
+
+    def form(self):
+        """The form of the tag: the tag itself when it is a <form>; for a control with form="id" the form with that
+        id; otherwise the nearest enclosing <form>. None when there is none."""
+        k = _forms.form_of(self._doc, self._i)
+        return Form(Node(self._doc, k)) if k >= 0 else None
+
+    def forms(self):
+        """The forms inside this tag, in document order."""
+        d = self._doc
+        return [Form(Node(d, i)) for i in _forms.forms(d, self._i + 1, d.ends[self._i])]
+
     def __eq__(self, other):
         return isinstance(other, Node) and other._doc is self._doc and other._i == self._i
 
@@ -583,6 +624,149 @@ class Node:
         short = source[:80]
         more = "..." if len(short) < len(source) else ""
         return f"<Node {self._i} <{short}{more}>>"
+
+
+def _lower_name(name):
+    """An attribute name in lower case as .NET ToLowerInvariant makes it: char by char, and a char whose lower case
+    is more than one char (U+0130) stays as it is."""
+    if name.isascii():
+        return name.lower()
+    out = []
+    for c in name:
+        lc = c.lower()
+        out.append(lc if len(lc) == 1 else c)
+    return "".join(out)
+
+
+class Attribute:
+    """An attribute of a tag, as Node.attributes() returns it: the name in lower case and the value decoded, as a
+    browser reads them. `name, value = attribute` unpacks it."""
+
+    __slots__ = ("_name", "_value", "_src", "_start", "_length")
+
+    def __init__(self, name, value, src, start, length):
+        self._name = name
+        self._value = value
+        self._src = src
+        self._start = start
+        self._length = length
+
+    @property
+    def name(self):
+        """The name in lower case (DATA-ID: data-id)."""
+        return self._name
+
+    @property
+    def value(self):
+        """The value with character references decoded (title="It&#39;s": It's), as Node.attr() returns it; "" for an
+        attribute without a value (<input disabled>)."""
+        return self._value
+
+    @property
+    def body(self):
+        """The value exactly as written in the source, as Node.attr_raw() returns it."""
+        return "" if self._start < 0 else self._src[self._start:self._start + self._length]
+
+    @property
+    def has_value(self):
+        """Whether the attribute has a value: False for <input disabled>, True for disabled=""."""
+        return self._start >= 0
+
+    def __iter__(self):
+        yield self._name
+        yield self._value
+
+    def __eq__(self, other):
+        if not isinstance(other, Attribute):
+            return NotImplemented
+        return (self._name, self._value, self.body, self.has_value) == \
+            (other._name, other._value, other.body, other.has_value)
+
+    def __hash__(self):
+        return hash((self._name, self._value, self.body, self.has_value))
+
+    def __str__(self):
+        return f'{self._name}="{self._value}"' if self._start >= 0 else self._name
+
+    def __repr__(self):
+        return f"<Attribute {self}>"
+
+
+class Form:
+    """A <form> and what a browser would send when it is submitted: action, method, enctype and fields(). Get one
+    with Node.form() or Document.forms()."""
+
+    __slots__ = ("_node",)
+
+    def __init__(self, node):
+        if not isinstance(node, Node) or node._doc.keys[node._i] != _forms.FORM:
+            raise TypeError("expected a <form> Node")
+        self._node = node
+
+    @property
+    def node(self):
+        """The <form> tag."""
+        return self._node
+
+    @property
+    def action(self):
+        """The URL the form is sent to: the action attribute decoded and made absolute against the page URL, or the
+        page URL when the form has no action."""
+        return _forms.action(self._node._doc, self._node._i)
+
+    @property
+    def method(self):
+        """"get" (the default), "post" or "dialog", in lower case."""
+        return _forms.method(self._node._doc, self._node._i)
+
+    @property
+    def enctype(self):
+        """"application/x-www-form-urlencoded" (the default), "multipart/form-data" or "text/plain"."""
+        return _forms.enctype(self._node._doc, self._node._i)
+
+    def controls(self):
+        """The controls of the form in document order: the input, select, textarea and button tags inside it, and
+        those outside it that name it with form="id"."""
+        d = self._node._doc
+        return d._nodes(_forms.controls(d, self._node._i))
+
+    def fields(self, submitter=None):
+        """The (name, value) pairs a browser sends when the form is submitted, in document order: ready for
+        urllib.parse.urlencode(form.fields()) or requests' data=. As in a browser:
+
+        - controls without a name and disabled ones (disabled, or inside <fieldset disabled>) are left out;
+        - a checkbox or radio button is sent only when checked, with its value or "on"; of the radio buttons with
+          one name only the last checked one is;
+        - a select sends its selected options; one without multiple sends its last selected option, or the first
+          option that is not disabled when none is selected; an option without a value sends its text;
+        - a textarea sends its text; line breaks are sent as CR LF;
+        - submit buttons are sent only as the submitter: pass the button that is "clicked" (an ASP.NET postback
+          often needs it); an image button sends name.x=0 and name.y=0;
+        - file inputs are left out.
+        """
+        d = self._node._doc
+        if submitter is None:
+            k = -1
+        elif isinstance(submitter, Node):
+            k = submitter._i if submitter._doc is d else -1
+        else:
+            raise TypeError("submitter must be a Node or None")
+        return _forms.fields(d, self._node._i, k)
+
+    def __eq__(self, other):
+        return isinstance(other, Form) and other._node == self._node
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    def __hash__(self):
+        return hash(("form", self._node))
+
+    def __str__(self):
+        return f"{self.method.upper()} {self.action}"
+
+    def __repr__(self):
+        return f"<Form {self}>"
 
 
 def _target(obj):
@@ -671,5 +855,5 @@ class XPathQuery:
         return f"XPathQuery({self._m.expression!r})"
 
 
-__all__ = ["CssQuery", "CssSelectorError", "Document", "Node", "XPathError", "XPathQuery", "decode_html",
+__all__ = ["Attribute", "CssQuery", "CssSelectorError", "Document", "Form", "Node", "XPathError", "XPathQuery", "decode_html",
            "html_to_text", "html_to_text_line_breaks", "parse"]
