@@ -1,6 +1,6 @@
 """Conformance of the features with z3l.FastHtmlParser (.NET): testdata/features holds what the .NET version makes of
 the parser's conformance pages (expected-conformance) and of the feature pages (expected), written by
-tools/conformance (see its README). This stage checks attributes(), the forms and form()."""
+tools/conformance (see its README). Checked: attributes(), the forms and form(), markdown()."""
 
 import json
 from pathlib import Path
@@ -60,3 +60,22 @@ def test_attributes_and_forms(page, expected):
 def test_every_page_is_there():
     for inp, exp in SETS:
         assert sorted(p.stem for p in inp.glob("*.html")) == sorted(p.stem for p in exp.glob("*.json"))
+
+
+def markdown_scopes(doc):
+    """[tag, markdown(), markdown(no links, no images)] for the first six blocks, as tools/conformance picks them."""
+    scopes = doc.css("article, main, table, ul, ol, blockquote, pre, dl, form, p")[:6]
+    return [[n.index, n.markdown(), n.markdown(links=False, images=False)] for n in scopes]
+
+
+@pytest.mark.parametrize(("page", "expected"), PAGES)
+def test_markdown(page, expected):
+    source = page.read_bytes()
+    doc = fh.parse(source, url=PAGE_URL)
+    want = json.loads(expected.read_text(encoding="utf-8"))["markdown"]
+
+    assert doc.markdown() == want["page"]
+    assert doc.markdown(links=False, images=False) == want["pageNoLinksNoImages"]
+    assert doc.markdown(images=False) == want["pageLinksOnly"]
+    assert fh.html_to_markdown(doc.source) == want["text"]
+    assert markdown_scopes(doc) == want["scopes"]

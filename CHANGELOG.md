@@ -8,6 +8,16 @@
 - Forms: `Node.form()` (the form a tag is or belongs to, `form="id"` first), `Document.forms()` and `Node.forms()`;
   `Form` has `node`, `action` (absolute), `method`, `enctype`, `controls()` and `fields(submitter=None)`: the
   `(name, value)` pairs a browser sends, ready for `urllib.parse.urlencode` or `requests`.
+- `Document.markdown()`, `Node.markdown()` and `html_to_markdown(html)`: HTML to Markdown (CommonMark with the GitHub
+  tables, strikethrough and task lists), the output of z3l.FastHtmlParser's `Markdown()` char for char. Headings,
+  lists (nested, numbered from `start`, task lists), definition lists, quotes, code spans and fenced code blocks with
+  their language, links and images (absolute when the document has a URL, lazy images from `data-src`), GitHub tables
+  with `colspan` / `rowspan` (layout tables as blocks); text is escaped only where Markdown would read it as its own.
+  Keyword options `links=True`, `images=True`. One pass over the tags, linear time on any markup.
+- `href`, `src` and the form `action` resolve relative links that net/url refused as System.Uri does: with control
+  chars, with a ':' in the first segment that ends no scheme (`java script:x`), with a lone `%` (`50%` -> `50%25`); and
+  a path with a space keeps its parentheses (`/a b/c(d)`, not `c%28d%29`).
 - Checked against z3l.FastHtmlParser (.NET) 1.9.2: `tools/conformance` (a copy of the tool of the .NET repository)
-  writes `testdata/features`; `tests/test_conformance_features.py` compares the attributes, forms and `form()` of 613
-  pages. The data is not in the wheel or the sdist.
+  writes `testdata/features`; `tests/test_conformance_features.py` compares the attributes, forms, `form()` and the
+  Markdown of 613 pages. `tests/test_markdown.py` has the Markdown unit and hardening tests of the .NET version and
+  the saved Markdown of the test pages. The data is not in the wheel or the sdist.
