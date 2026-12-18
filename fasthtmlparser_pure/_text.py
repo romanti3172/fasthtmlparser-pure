@@ -74,6 +74,33 @@ def separates_words(s, i):
     return key is not None and key >= 0 and KINDS[key] in (BREAK_LINE, BREAK_PARAGRAPH, BREAK_SPACE)
 
 
+_tag_kinds = {}  # tag name as written -> _tag_kind
+
+
+def _tag_kind(name):
+    """0: a tag that does not separate words, 1: one that does, 3: one that may hide its content (script, ...)."""
+    if ascii_lower(name) in INVISIBLE:
+        return 3
+    key = lookup_tag(name)
+    return 1 if key is not None and key >= 0 and KINDS[key] in (BREAK_LINE, BREAK_PARAGRAPH, BREAK_SPACE) else 0
+
+
+# a tag that is not a comment, with the name that SEPARATOR_NAME reads ("" when there is none: "<?xml ...>", "</ x>")
+TAG = re.compile(r"<(?=[a-zA-Z/?])/?([a-zA-Z0-9]*)[^>]*>")
+# where content may be invisible (the names that start with these too, to be safe)
+INVISIBLE_TAG = re.compile(r"</?(?:style|script|noembed|noscript|template|noframes)", re.IGNORECASE | re.ASCII)
+
+
+def _tag_space(m):
+    name = m.group(1)
+    kind = _tag_kinds.get(name)
+    if kind is None:
+        kind = _tag_kind(name) if name else 0
+        if len(_tag_kinds) < 4096:
+            _tag_kinds[name] = kind
+    return " " if kind == 1 else ""
+
+
 def text_runs(s):
     """The text runs of s with tags, comments and invisible content removed, whitespace not yet collapsed; a ' ' for
     each tag that separates words (collapsed with the whitespace around it)."""
@@ -81,17 +108,40 @@ def text_runs(s):
     m = search(s)
     if m is None:
         return s
+    if "<!" not in s and INVISIBLE_TAG.search(s) is None:
+        # no comments and no script, style, ...: every tag ends at its '>'; one that has none is the start of the rest,
+        # which is markup (a '>' ends every other tag, so it comes after the last '>')
+        cut = search(s, s.rfind(">") + 1)
+        return TAG.sub(_tag_space, s if cut is None else s[:cut.start()])
     out = []
     start = 0
     while m is not None:
         lt = m.start()
         if lt > start:
             out.append(s[start:lt])
-        last = skip_markup(s, lt)
-        if last < 0:
-            return "".join(out)  # an unterminated tag: the rest is markup
-        if separates_words(s, lt):
-            out.append(" ")
+        kind = 3  # a comment or an element whose content may be invisible (script, style, ...): the slow way
+        if s[lt + 1] != "!":
+            nm = SEPARATOR_NAME.match(s, lt)
+            if nm is not None:
+                name = nm.group(1)
+                kind = _tag_kinds.get(name)
+                if kind is None:
+                    kind = _tag_kind(name)
+                    if len(_tag_kinds) < 4096:
+                        _tag_kinds[name] = kind
+        if kind == 3:
+            last = skip_markup(s, lt)
+            if last < 0:
+                return "".join(out)  # an unterminated tag: the rest is markup
+            if separates_words(s, lt):
+                out.append(" ")
+        else:
+            # any other tag ends at its '>', as skip_markup finds it
+            last = s.find(">", lt + 1)
+            if last < 0:
+                return "".join(out)
+            if kind:
+                out.append(" ")
         start = last + 1
         m = search(s, start)
     if start < len(s):
@@ -113,6 +163,8 @@ def collapse(s):
 
 PRE_NAMES = ("pre", "listing", "plaintext")
 PRE_NAME = re.compile(r"<(/?)([a-zA-Z]+)")
+# an opening or closing pre, listing or plaintext anywhere (ASCII case only, as ascii_lower)
+PRE_TAG = re.compile(r"</?(?:pre|listing|plaintext)(?![a-zA-Z])", re.IGNORECASE | re.ASCII)
 
 
 def pre_tag(s, i):
@@ -161,7 +213,7 @@ def clear_tags(s, in_pre=False):
     words, inline tags do not, whitespace collapsed; inside <pre> whitespace is kept."""
     if not s:
         return ""
-    if in_pre or "<" in s and PRE_NAME.search(s) and any(ascii_lower(m.group(2)) in PRE_NAMES for m in PRE_NAME.finditer(s)):
+    if in_pre or "<" in s and PRE_TAG.search(s):
         text = strip_tags_pre(s, in_pre)
     else:
         text = collapse(text_runs(s))

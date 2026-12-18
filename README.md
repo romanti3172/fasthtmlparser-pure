@@ -214,6 +214,39 @@ for crumb in crumbs.get_items("itemListElement") if crumbs else []:
 The results are those of z3l.FastHtmlParser's `JsonLd()` (.NET): the items, every getter of every property,
 `find_all()` and `find_by_id()`.
 
+### Article extraction (Readability)
+
+`article()` finds the main content of a page by the method of Mozilla's Readability (the reader view of Firefox): the
+article without the menus, sidebars, comments, ads and footers around it, with its metadata.
+
+```python
+doc = fh.parse(html, url="https://example.com/news/2026/11/foxes")   # or fh.article(html, url)
+
+if doc.is_probably_readable():                  # the quick test passes over lists and search pages
+    article = doc.article()                     # None when no text was found
+    if article is not None:
+        print(article.title, article.byline, article.published_time)
+        markdown = article.markdown             # for a language model
+        clean = article.content                 # clean HTML, safe to show
+```
+
+- `ReadableArticle`: `title`, `byline`, `excerpt`, `site_name`, `published_time`, `image` from JSON-LD, Open Graph,
+  Twitter and Dublin Core metadata, or from the page itself (`<title>` without the site name, a byline, the first
+  paragraph); `language` from `<html lang>`. A field the page does not give is `None`.
+- `content` is the article as clean HTML, written by the sanitizer: paragraphs, headings, lists, tables of data,
+  links, images (lazy ones from `data-src`) and code, absolute with the page URL; `markdown` and `text_content` are
+  made from it (once, when first read), `length` is `len(text_content)`.
+- `is_probably_readable(*, min_content_length=140, min_score=20.0)` (Readability's `isProbablyReaderable`): enough
+  paragraphs of shown text outside the parts that look like sidebars; much faster than `article()`.
+  `fh.is_probably_readable(html)` takes a string.
+- The page is not changed: what Readability removes is marked in the tag list and the text is counted in one pass;
+  linear time on any markup. JSON-LD is read by `json_ld()`, but `{"@id"}` references are not followed for the
+  metadata, as in Readability: the publisher they lead to is often the company rather than the site.
+
+The results are those of z3l.FastHtmlParser's `Article()` (.NET), every field char for char; on the 130 test pages of
+Mozilla Readability the text of the article matches Mozilla's expected one at F1_PLACEHOLDER (mean F1 by words), and
+META_PLACEHOLDER metadata fields are the same.
+
 To use the Rust package where it is installed and this one elsewhere:
 
 ```python
@@ -246,9 +279,11 @@ navigation and links, and 569 XPath / CSS queries on the document and from three
 what z3l.FastHtmlParser (.NET) gives. `tests/test_conformance_features.py` does the same for `attributes()`, the
 forms, `form()`, `markdown()` (of the page, with and without links and images, of `html_to_markdown()` and of the
 first six blocks of each page), `sanitize()` (with the default options and two other sets, of `sanitize_html()` and
-of the same blocks) and `json_ld()` (the items, every getter of every property, the errors, `find_all()` and
-`find_by_id()`) on those pages and on 492 more (the HTML snippets of the .NET feature tests): the data in
-`testdata/features` is written by `tools/conformance` (see its README). `tests/test_api.py` is the test suite of the Rust-backed package, unchanged.
+of the same blocks), `json_ld()` (the items, every getter of every property, the errors, `find_all()` and
+`find_by_id()`), `article()` (every field) and `is_probably_readable()` on those pages and on 492 more (the HTML snippets of the .NET feature tests): the data in
+`testdata/features` is written by `tools/conformance` (see its README). `article()` is also checked on the 130 test
+pages of Mozilla Readability, which are not in the repository: clone github.com/mozilla/readability and set
+`FHP_READABILITY_PAGES` to its `test/test-pages` (CI does). `tests/test_api.py` is the test suite of the Rust-backed package, unchanged.
 
 ## Benchmarks
 

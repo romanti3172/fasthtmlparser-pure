@@ -38,6 +38,14 @@ def json_ld(html: str | bytes, url: str | None = None) -> StructuredData:
     """The JSON-LD of an HTML page; see Document.json_ld(). With url, the addresses the getters give are made absolute
     against it. An empty page gives no items."""
 
+def article(html: str | bytes, url: str | None = None) -> ReadableArticle | None:
+    """The article of an HTML page; see Document.article(). None for an empty page and for a page in which no text was
+    found. With url, the links and images of the article are absolute."""
+
+def is_probably_readable(html: str | bytes, *, min_content_length: int = 140, min_score: float = 20.0) -> bool:
+    """Whether an HTML page probably has an article to take; see Document.is_probably_readable(). False for an empty
+    page."""
+
 @final
 class Document:
     """A parsed HTML or XML page: a flat list of tags in document order.
@@ -124,6 +132,17 @@ class Document:
         items with arrays and "@graph" opened, find() / find_all() at any depth, getters that take the different ways
         sites write one thing. A block that is not JSON is read again with the usual mistakes put right; what still
         fails is in `errors`. Nothing is raised."""
+    def article(self) -> ReadableArticle | None:
+        """The main content of the page by the method of Mozilla's Readability (the reader view of Firefox): the
+        article without the menus, sidebars, comments, ads and footers around it, with its title, author, date,
+        excerpt, site and image (JSON-LD first, then the meta tags). None when no text was found. The page is not
+        changed; the article is written as clean HTML by the sanitizer. Parse the page with its URL to get absolute
+        links and images."""
+    def is_probably_readable(self, *, min_content_length: int = 140, min_score: float = 20.0) -> bool:
+        """A quick test of whether the page has an article to take: enough paragraphs of shown text outside the parts
+        that look like sidebars or comments (Readability's isProbablyReaderable). Much faster than article(). A
+        paragraph counts with at least min_content_length chars; the page is readable when the paragraphs give more
+        than min_score, each one the square root of its length less min_content_length."""
 
 @final
 class Node:
@@ -531,3 +550,43 @@ class StructuredItem:
     def get_items(self, property: str) -> list[StructuredItem]:
         """The items of the property: one for an object, those of an array; a reference ({"@id":"#offer"}) gives the
         item with that id on the page when there is one."""
+
+@final
+class ReadableArticle:
+    """The main content of a page, as article() found it, and what the page says about it."""
+
+    @property
+    def title(self) -> str | None:
+        """From the metadata (JSON-LD, Open Graph, Twitter, Dublin Core), otherwise the <title> without the site
+        name, or the only <h1>."""
+    @property
+    def byline(self) -> str | None:
+        """The author: from the metadata, otherwise from a byline in the page ("By John Smith")."""
+    @property
+    def excerpt(self) -> str | None:
+        """A short description: from the metadata, otherwise the first paragraph of the article."""
+    @property
+    def site_name(self) -> str | None:
+        """og:site_name, the publisher in JSON-LD."""
+    @property
+    def published_time(self) -> str | None:
+        """As the page gives it (datePublished, article:published_time), usually ISO 8601."""
+    @property
+    def image(self) -> str | None:
+        """The main image (og:image, twitter:image, JSON-LD): an http(s) address, absolute when the page has a URL."""
+    @property
+    def language(self) -> str | None:
+        """<html lang>."""
+    @property
+    def content(self) -> str:
+        """The article as clean HTML, written by the sanitizer: no scripts, styles, classes, ids or forms; links and
+        images absolute when the page has a URL. Safe to show."""
+    @property
+    def text_content(self) -> str:
+        """The text of the article, with its paragraphs and lines."""
+    @property
+    def markdown(self) -> str:
+        """The article as Markdown."""
+    @property
+    def length(self) -> int:
+        """len(text_content)."""

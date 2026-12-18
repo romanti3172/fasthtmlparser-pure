@@ -1,13 +1,16 @@
 """Conformance of the features with z3l.FastHtmlParser (.NET): testdata/features holds what the .NET version makes of
 the parser's conformance pages (expected-conformance) and of the feature pages (expected), written by
-tools/conformance (see its README). Checked: attributes(), the forms and form(), markdown(), sanitize(), json_ld()."""
+tools/conformance (see its README). Checked: attributes(), the forms and form(), markdown(), sanitize(), json_ld(), article() and
+is_probably_readable()."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
 
 import fasthtmlparser_pure as fh
+from fasthtmlparser_pure._chars import utf16_length
 from jsonld_dump import AS_TEXT, dump
 
 ROOT = Path(__file__).parent.parent / "testdata"
@@ -115,3 +118,54 @@ def test_json_ld(page, expected):
     want = json.loads(expected.read_text(encoding="utf-8"), **AS_TEXT)
     want = dict(want)["jsonLd"]
     assert json.loads(dump(doc.json_ld()), **AS_TEXT) == want
+
+
+def article_json(article):
+    """The fields of tools/conformance/Features.cs. length is .NET's: UTF-16 code units of the text with the line
+    breaks of Environment.NewLine, which was "\r\n" where the data was made (the text itself is written with "\n")."""
+    if article is None:
+        return None
+    return {
+        "title": article.title,
+        "byline": article.byline,
+        "excerpt": article.excerpt,
+        "siteName": article.site_name,
+        "publishedTime": article.published_time,
+        "image": article.image,
+        "language": article.language,
+        "content": article.content,
+        "textContent": article.text_content,
+        "length": utf16_length(article.text_content) + article.text_content.count("\n"),
+    }
+
+
+@pytest.mark.parametrize(("page", "expected"), PAGES)
+def test_article(page, expected):
+    """Every field of article() and is_probably_readable(), byte for byte."""
+    doc = fh.parse(page.read_bytes(), url=PAGE_URL)
+    want = json.loads(expected.read_text(encoding="utf-8"))
+    assert doc.is_probably_readable() == want["probablyReadable"]
+    assert article_json(doc.article()) == want["article"]
+
+
+# The test pages of Mozilla Readability (github.com/mozilla/readability, test/test-pages; Apache License 2.0) are not
+# in this repository: expected-articles holds only what the .NET version makes of them. To check against them, clone
+# that repository and set FHP_READABILITY_PAGES to its test/test-pages folder (CI does).
+ARTICLE_URL = "http://fakehost/test/page.html"
+READABILITY_PAGES = os.environ.get("FHP_READABILITY_PAGES")
+MOZILLA = sorted((ROOT / "features" / "expected-articles").glob("*.json"))
+
+
+@pytest.mark.skipif(not READABILITY_PAGES, reason="FHP_READABILITY_PAGES is not set")
+def test_mozilla_pages_are_all_there():
+    pages = sorted(p.name for p in Path(READABILITY_PAGES).iterdir() if (p / "source.html").is_file())
+    assert pages == sorted(p.stem for p in MOZILLA)
+
+
+@pytest.mark.skipif(not READABILITY_PAGES, reason="FHP_READABILITY_PAGES is not set")
+@pytest.mark.parametrize("expected", MOZILLA, ids=[p.stem for p in MOZILLA])
+def test_article_mozilla(expected):
+    doc = fh.parse((Path(READABILITY_PAGES) / expected.stem / "source.html").read_bytes(), url=ARTICLE_URL)
+    want = json.loads(expected.read_text(encoding="utf-8"))
+    assert doc.is_probably_readable() == want["probablyReadable"]
+    assert article_json(doc.article()) == want["article"]

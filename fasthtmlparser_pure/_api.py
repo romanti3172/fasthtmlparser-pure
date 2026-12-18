@@ -9,6 +9,7 @@ from . import _forms
 from . import _jsonld
 from . import _links
 from . import _markdown
+from . import _readability
 from . import _sanitize
 from . import _text
 from ._chars import SPACE, ByteOffsets, ascii_lower, trim_range
@@ -16,6 +17,7 @@ from ._css import CssMatcher, CssSelectorError, CssTree, element_at
 from ._jsonld import StructuredData, StructuredDataError, StructuredDataSource, StructuredItem  # noqa: F401
 from ._parser import BOM, COMMENT, NAMES, is_raw_text, parse_tags
 from ._query import ANY, Query
+from ._readability import ReadableArticle  # noqa: F401
 from ._xpath import XPathError, XPathMatcher
 
 INF = float("inf")
@@ -107,6 +109,30 @@ def json_ld(html, url=None):
     if not isinstance(html, (str, bytes, bytearray, memoryview)):
         raise TypeError("json_ld() takes a str or bytes")
     return _jsonld.read_document(Document(html, url)) if len(html) else _jsonld.EMPTY
+
+
+def article(html, url=None):
+    """The article of an HTML page (str or bytes); see Document.article(). None for an empty page and for a page in
+    which no text was found. With url, the links and images of the article are absolute."""
+    if not isinstance(html, (str, bytes, bytearray, memoryview)):
+        raise TypeError("article() takes a str or bytes")
+    return _readability.extract(Document(html, url)) if len(html) else None
+
+
+def _readable_args(min_content_length, min_score):
+    if not isinstance(min_content_length, int) or isinstance(min_content_length, bool):
+        raise TypeError("min_content_length must be an int")
+    if not isinstance(min_score, (int, float)) or isinstance(min_score, bool):
+        raise TypeError("min_score must be a number")
+
+
+def is_probably_readable(html, *, min_content_length=140, min_score=20.0):
+    """Whether an HTML page (str or bytes) probably has an article to take; see Document.is_probably_readable().
+    False for an empty page."""
+    if not isinstance(html, (str, bytes, bytearray, memoryview)):
+        raise TypeError("is_probably_readable() takes a str or bytes")
+    _readable_args(min_content_length, min_score)
+    return bool(len(html)) and _readability.is_probably_readable(Document(html), min_content_length, min_score)
 
 
 def _policy(allowed_tags, allowed_attributes, url_attributes, allowed_schemes, allowed_css_properties,
@@ -388,6 +414,26 @@ class Document:
         read again with the usual mistakes put right (raw line breaks and bad escapes in strings, trailing commas,
         comments, CDATA, several objects in one block); what still fails is in `errors`. Nothing is raised."""
         return _jsonld.read_document(self)
+
+    def article(self):
+        """The main content of the page by the method of Mozilla's Readability (the reader view of Firefox): the
+        article without the menus, sidebars, comments, ads and footers around it, with its title, author, date,
+        excerpt, site and image (JSON-LD first, then the meta tags). None when no text was found.
+
+        The page is not changed: the parts that are not the article are marked in the tag list, its text is counted in
+        one pass, and the article is written as clean HTML by the sanitizer (ReadableArticle.content), from which
+        markdown and text_content are made. Parse the page with its URL to get absolute links and images."""
+        return _readability.extract(self)
+
+    def is_probably_readable(self, *, min_content_length=140, min_score=20.0):
+        """A quick test of whether the page has an article to take: enough paragraphs of text that are shown and are
+        not in parts that look like sidebars or comments (Readability's isProbablyReaderable). Much faster than
+        article(): use it to pass over lists, search results and other pages without an article.
+
+        A paragraph counts when it has at least min_content_length chars of text; the page is readable when the
+        paragraphs give more than min_score, each one the square root of its length less min_content_length."""
+        _readable_args(min_content_length, min_score)
+        return _readability.is_probably_readable(self, min_content_length, min_score)
 
 
 class Node:
