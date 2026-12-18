@@ -48,9 +48,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - run: pip install . fasthtmlparser selectolax lxml parsel beautifulsoup4 markdownify html2text
+      - run: pip install . fasthtmlparser selectolax lxml parsel beautifulsoup4 markdownify html2text extruct
       - run: python bench/bench.py --check
       - run: python bench/bench_markdown.py --check
+      - run: python bench/bench_jsonld.py --check
 
   # The wheel and the sdist (pure Python: one wheel for every platform).
   build:

@@ -233,6 +233,8 @@ def _parse_authority(u, authority):
 
 def parse_url(raw_url):
     """net/url Parse."""
+    if CONTROL.search(raw_url):
+        raise UrlError("invalid control character in URL")  # in the fragment too
     h = raw_url.find(b"#")
     u = _parse_no_fragment(raw_url if h < 0 else raw_url[:h])
     if h >= 0:
@@ -378,15 +380,47 @@ def _valid_utf8(b):
         return False
 
 
-def _unescape_for_display(s):
+def _iri_char(c, query):
+    """Whether System.Uri writes the non-ASCII char as it is (IriHelper.CheckIriUnicodeRange); the others stay
+    percent-escaped: U+0080..U+009F, the noncharacters, U+FFF0..U+FFFF, U+E0000..U+E0FFF, and private use outside
+    the query."""
+    if c <= 0xFFFF:
+        return (0xA0 <= c <= 0xD7FF or 0xF900 <= c <= 0xFDCF or 0xFDF0 <= c <= 0xFFEF
+                or query and 0xE000 <= c <= 0xF8FF)
+    return (c & 0xFFFF) < 0xFFFE and not 0xE0000 <= c <= 0xE0FFF and (query or c < 0xF0000)
+
+
+def _iri_text(raw, query):
+    """UTF-8 bytes with the chars System.Uri does not show percent-escaped."""
+    text = raw.decode("utf-8")
+    if all(_iri_char(ord(c), query) for c in text):
+        return raw
+    out = bytearray()
+    for c in text:
+        b = c.encode("utf-8")
+        out += b if _iri_char(ord(c), query) else "".join("%%%02X" % x for x in b).encode()
+    return bytes(out)
+
+
+def _unescape_for_display(s, query=False):
     """Decodes %XX escapes except those of reserved and control characters; escaped bytes of non-ASCII text are
-    decoded when they form valid UTF-8."""
-    if b"%" not in s:
+    decoded when they form valid UTF-8 of chars an IRI may hold (see _iri_char), and such chars written as they are
+    get escaped."""
+    if b"%" not in s and s.isascii():
         return s
     out = bytearray()
     n = len(s)
     i = 0
     while i < n:
+        if s[i] >= 0x80:
+            # raw non-ASCII text
+            j = i
+            while j < n and s[j] >= 0x80:
+                j += 1
+            run = s[i:j]
+            out += _iri_text(run, query) if _valid_utf8(run) else run
+            i = j
+            continue
         if s[i] != 37 or i + 2 >= n or s[i + 1] not in HEX or s[i + 2] not in HEX:
             out.append(s[i])
             i += 1
@@ -408,7 +442,19 @@ def _unescape_for_display(s):
                 break
             run.append(v)
             j += 3
-        out += run if _valid_utf8(bytes(run)) else s[i:j]
+        if _valid_utf8(bytes(run)):
+            text = bytes(run).decode("utf-8")
+            if all(_iri_char(ord(c), query) for c in text):
+                out += run
+            else:
+                # each char as it was written: decoded when an IRI may hold it
+                k = i
+                for c in text:
+                    length = len(c.encode("utf-8")) * 3
+                    out += c.encode("utf-8") if _iri_char(ord(c), query) else s[k:k + length]
+                    k += length
+        else:
+            out += s[i:j]
         i = j
     return bytes(out)
 
@@ -425,7 +471,8 @@ def display_string(u):
             if u.user is not None:
                 b += u.user + b"@"
             host, port = _split_host_port(u.host)
-            b += host.decode("utf-8", "replace").lower().encode("utf-8")
+            host = host.decode("utf-8", "replace").lower().encode("utf-8")
+            b += b"[" + host + b"]" if b":" in host else host  # an IPv6 address keeps its brackets
             if port and port != DEFAULT_PORTS.get(scheme):
                 b += b":" + port
         path = _escaped_path(u, MODE_DISPLAY_PATH)
@@ -435,7 +482,7 @@ def display_string(u):
     else:
         b += u.opaque
     if u.raw_query or u.force_query:
-        b += b"?" + _unescape_for_display(u.raw_query)
+        b += b"?" + _unescape_for_display(u.raw_query, True)
     if u.fragment or u.force_fragment:
         b += b"#" + _unescape_for_display(_escaped_fragment(u))
     return bytes(b).decode("utf-8", "replace")
@@ -492,7 +539,11 @@ def resolve_link(link, base):
     relative = _uri_relative(link_trimmed)
     if relative is not None:
         try:
-            return display_string(resolve_reference(base, parse_url(_b(relative)))).translate(_FROM_STAND_INS)
+            shown = display_string(resolve_reference(base, parse_url(_b(relative))))
+            if ("%EF%9C" in shown or "%EF%9D%BF" in shown) and _ESCAPED_STAND_IN.search(link) is None:
+                # display_string keeps private-use chars escaped, as System.Uri does
+                shown = _ESCAPED_STAND_IN.sub(_stand_in_of, shown)
+            return shown.translate(_FROM_STAND_INS)
         except UrlError:
             pass
     return None
@@ -503,6 +554,14 @@ _STAND_IN = 0xF700
 _TO_STAND_INS = {c: _STAND_IN + c for c in (*range(0x20), 0x7F)}
 _FROM_STAND_INS = {_STAND_IN + c: c for c in (*range(0x20), 0x7F)}
 _HAS_STAND_IN = re.compile("[\uf700-\uf71f\uf77f]")
+_ESCAPED_STAND_IN = re.compile("%EF%9C%[89][0-9A-F]|%EF%9D%BF", re.IGNORECASE)
+
+
+def _stand_in_of(m):
+    """The stand-in char of an escape such as "%EF%9C%89" (U+F709, for a tab)."""
+    return bytes.fromhex(m.group().replace("%", "")).decode("utf-8")
+
+
 _FIRST_SEGMENT = re.compile("[^/?#]*")
 _LONE_PERCENT = re.compile("%(?![0-9a-fA-F]{2})")
 

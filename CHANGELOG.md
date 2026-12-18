@@ -22,6 +22,23 @@
   `allowed_schemes`, `allowed_css_properties`, `removed_with_content` (sets that replace the defaults, exported as the
   `SANITIZE_*` frozensets), `allow_data_attributes`, `allow_data_images`, `absolute_urls`, `link_rel`. Linear time on
   any markup.
+- `Document.json_ld()` and `json_ld(html, url=None)`: schema.org structured data from the
+  `<script type="application/ld+json">` blocks, the results of z3l.FastHtmlParser's `JsonLd()`. `StructuredData` has
+  `items` (arrays and `"@graph"` opened), `errors`, `find(type)`, `find_all(type)` (at any depth; the type compared
+  without the schema.org prefix and the case) and `find_by_id(id)`; `StructuredItem` has `types` (prefix stripped),
+  `id`, `source` (`StructuredDataSource.JSON_LD`), `position` (UTF-8 byte offset of the block), `value` (a dict with
+  `int` / `Decimal` numbers), `to_json()` (numbers as written), `is_type()`, `has()` and the getters `get_string`,
+  `get_strings`, `get_decimal` (a `Decimal` as .NET's decimal holds it, also from `"1 990,50"`), `get_url`,
+  `get_urls` (absolute against the page), `get_item`, `get_items` (`{"@id"}` references followed). Broken blocks are
+  read again with the usual mistakes put right (raw line breaks and bad escapes in strings, trailing commas,
+  comments, CDATA, several objects in a block, a block escaped as HTML). The JSON reader accepts exactly what
+  System.Text.Json accepts with the options of the .NET version (checked against it on 32,000 random blocks, and
+  the whole of `json_ld()` on 14,000 random pages); plain JSON goes through the stdlib `json` (C), the rest through
+  a reader of its own. No new dependency.
+- Links resolved as System.Uri shows them (`href`, `src`, `action`, Markdown, Sanitize and JSON-LD): non-ASCII chars
+  that may not stand in an IRI (U+0080..U+009F, U+FFFD and the other specials, noncharacters, private use outside
+  the query) stay percent-escaped, an IPv6 host keeps its brackets, and a control char in the fragment is kept as it
+  is (it was `%0A`).
 - A relative link that ends with an empty fragment (`#`, `page#`) keeps its `#` when it is resolved, as System.Uri
   does (it got the page's own fragment, or none).
 - `href`, `src` and the form `action` resolve relative links that net/url refused as System.Uri does: with control
@@ -29,6 +46,8 @@
   a path with a space keeps its parentheses (`/a b/c(d)`, not `c%28d%29`).
 - Checked against z3l.FastHtmlParser (.NET) 1.9.2: `tools/conformance` (a copy of the tool of the .NET repository)
   writes `testdata/features`; `tests/test_conformance_features.py` compares the attributes, forms, `form()`, the
-  Markdown and the sanitized HTML of 613 pages. `tests/test_markdown.py` has the Markdown unit and hardening tests of
-  the .NET version and the saved Markdown of the test pages; `tests/test_sanitize.py` the sanitizer's (XSS vectors,
-  hostile markup in linear time, random markup that must stay safe and give the same result when sanitized again). The data is not in the wheel or the sdist.
+  Markdown, the sanitized HTML and the JSON-LD (every field) of 613 pages; `tests/test_jsonld.py` has the JSON-LD
+  tests of the .NET version. `tests/test_markdown.py` has the Markdown unit and hardening tests of the .NET version
+  and the saved Markdown of the test pages; `tests/test_sanitize.py` the sanitizer's (XSS vectors, hostile markup in
+  linear time, random markup that must stay safe and give the same result when sanitized again). The data is not in
+  the wheel or the sdist.
