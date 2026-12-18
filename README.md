@@ -173,6 +173,47 @@ comment = doc.css_first("div.comment").sanitize(          # one part of it, with
 
 The output is the one of z3l.FastHtmlParser's `Sanitize()` (.NET), char for char.
 
+### Structured data (JSON-LD)
+
+The `<script type="application/ld+json">` blocks of a page: the products, offers, breadcrumbs, articles and
+organizations it describes for search engines (schema.org).
+
+```python
+data = fh.parse(html, url="https://shop.example.com/p/1").json_ld()   # or fh.json_ld(html, url)
+
+product = data.find("Product")                     # at the top, in "@graph" or inside another item
+if product is not None:
+    offer = product.get_item("offers")
+    print(product.get_string("name"), offer.get_decimal("price"), offer.get_string("priceCurrency"))
+    print(product.get_url("image"))               # absolute with the page URL, from a string or an ImageObject
+
+crumbs = data.find("BreadcrumbList")
+for crumb in crumbs.get_items("itemListElement") if crumbs else []:
+    print(crumb.get_string("name") or crumb.get_item("item").get_string("name"))
+```
+
+- `StructuredData`: `items` (the items at the top of the blocks, arrays and `"@graph"` opened), `errors`,
+  `find(type)`, `find_all(type)` (at any depth, in the order of the page; the type is compared without the schema.org
+  prefix and the case: `"product"` finds `"https://schema.org/Product"`, not `"ProductGroup"`), `find_by_id(id)`.
+- `StructuredItem`: `types` (without the schema.org prefix), `id`, `source` (`StructuredDataSource.JSON_LD`),
+  `position` (the UTF-8 byte offset of its `<script`, as `Node.pos`), `value` (the item as a dict, numbers as `int` or
+  `Decimal`, as `json.loads(..., parse_float=Decimal)` gives it), `to_json()` (numbers as written, repeated names
+  kept), `is_type(type)`, `has(property)` and the getters `get_string`, `get_strings`, `get_decimal`, `get_url`,
+  `get_urls`, `get_item`, `get_items`.
+- The getters take the different ways sites write one thing: `1990`, `"1990"` and `"1 990,50"` give the same
+  `get_decimal()` (a `Decimal`, as .NET's decimal holds it), one value or an array of them, `{"@value": ...}`;
+  `&amp;` in strings is decoded and strings are trimmed; `get_items()` and `get_url()` follow `{"@id": ...}`
+  references to the item with that id. Read through them rather than through `value`.
+- A block that is not JSON is read again with the usual mistakes put right: raw line breaks and bad escapes (`\'`)
+  in strings, trailing commas and semicolons, comments, `<!-- -->` and CDATA, several objects in one block, the whole
+  block escaped as HTML. What still fails is in `errors` (`source`, `position`, `message`); nothing is raised. The
+  JSON reader accepts what System.Text.Json accepts with these options (no `NaN`, at most 64 deep), and a hostile
+  block (100,000 `[`, a 1 MB string) is read in linear time.
+- The items have the form of JSON-LD whatever the source: microdata and Open Graph will come as calls of their own.
+
+The results are those of z3l.FastHtmlParser's `JsonLd()` (.NET): the items, every getter of every property,
+`find_all()` and `find_by_id()`.
+
 To use the Rust package where it is installed and this one elsewhere:
 
 ```python
@@ -204,8 +245,9 @@ cut-off pages, CR LF, 600-deep nesting, ...) every tag's name, position, text, t
 navigation and links, and 569 XPath / CSS queries on the document and from three tags of each page, must give exactly
 what z3l.FastHtmlParser (.NET) gives. `tests/test_conformance_features.py` does the same for `attributes()`, the
 forms, `form()`, `markdown()` (of the page, with and without links and images, of `html_to_markdown()` and of the
-first six blocks of each page) and `sanitize()` (with the default options and two other sets, of `sanitize_html()` and
-of the same blocks) on those pages and on 492 more (the HTML snippets of the .NET feature tests): the data in
+first six blocks of each page), `sanitize()` (with the default options and two other sets, of `sanitize_html()` and
+of the same blocks) and `json_ld()` (the items, every getter of every property, the errors, `find_all()` and
+`find_by_id()`) on those pages and on 492 more (the HTML snippets of the .NET feature tests): the data in
 `testdata/features` is written by `tools/conformance` (see its README). `tests/test_api.py` is the test suite of the Rust-backed package, unchanged.
 
 ## Benchmarks
@@ -258,6 +300,22 @@ same allowlist for all, against bleach (pure Python, on html5lib) and nh3 (nativ
 
 Peak memory of one call as tracemalloc sees it; nh3's own (Rust) memory is not visible to it, so it is left out.
 bleach keeps the text of scripts as text; nh3 and this package drop it.
+
+JSON-LD (`python bench/bench_jsonld.py`): from the HTML string to the data, against extruct (its JSON-LD extractor
+only) and BeautifulSoup + `json.loads`; `json_ld()` also repairs blocks, opens `"@graph"` and makes the items.
+
+| Page | fasthtmlparser-pure | extruct (JSON-LD, lxml) | BeautifulSoup (lxml) + json |
+|---|---:|---:|---:|
+| books product + a shop's JSON-LD, 10 KB | 0.61 ms, 29 KB | 0.51 ms (0.84x) | 3.7 ms (6.1x), 116 KB |
+| BBC News front page, 374 KB | 9.3 ms, 396 KB | 11.2 ms (1.2x) | 43.4 ms (4.7x), 2.5 MB |
+| Engadget article, 341 KB | 10.7 ms, 1.7 MB | 11.2 ms (1.0x) | 66.9 ms (6.3x), 2.3 MB |
+| Nike product page, 797 KB | 15.9 ms, 2.3 MB | 21.5 ms (1.3x) | 76.2 ms (4.8x), 3.9 MB |
+| Wikipedia article, 172 KB | 10.5 ms, 1.2 MB | 8.1 ms (0.77x) | 55.4 ms (5.3x), 2.1 MB |
+
+extruct parses the page with lxml (C), whose memory tracemalloc does not see, so its memory is left out. On five
+more pages (The Guardian, The New York Times, The Verge, Wikipedia, a schema.org test page: blocks wrapped in CDATA,
+as Mozilla Readability's test pages have them) only `json_ld()` reads the data: extruct raises `JSONDecodeError` and
+`json.loads` finds nothing. The third-party pages are not in the repository (`--pages <dir>`).
 
 ## Development
 

@@ -1,5 +1,7 @@
+import enum
 from collections.abc import Iterable, Iterator
-from typing import final
+from decimal import Decimal
+from typing import Any, final
 
 class CssSelectorError(ValueError):
     """An invalid CSS selector."""
@@ -31,6 +33,10 @@ def sanitize_html(
     link_rel: str | None = None,
 ) -> str:
     """An HTML fragment or page made safe to put in a page; see Document.sanitize(). "" for "". Links stay as written."""
+
+def json_ld(html: str | bytes, url: str | None = None) -> StructuredData:
+    """The JSON-LD of an HTML page; see Document.json_ld(). With url, the addresses the getters give are made absolute
+    against it. An empty page gives no items."""
 
 @final
 class Document:
@@ -113,6 +119,11 @@ class Document:
         properties are kept (the sets replace the SANITIZE_* defaults); event handlers, srcdoc, script, style,
         template, svg and math never are. Written anew: lower-case tags, quoted and escaped values, every element
         closed; relative links made absolute when the document has a URL."""
+    def json_ld(self) -> StructuredData:
+        """The structured data of the page read from its <script type="application/ld+json"> blocks (schema.org):
+        items with arrays and "@graph" opened, find() / find_all() at any depth, getters that take the different ways
+        sites write one thing. A block that is not JSON is read again with the usual mistakes put right; what still
+        fails is in `errors`. Nothing is raised."""
 
 @final
 class Node:
@@ -438,3 +449,85 @@ class XPathQuery:
         """The values of the selected nodes, or the result of the expression as one value."""
     def value(self, target: Document | Node, /) -> str | None:
         """The value of the first selected node, or the result of the expression; None when it selects nothing."""
+
+class StructuredDataSource(enum.Enum):
+    """Where on the page a StructuredItem was written. Every source gives its items in the form of JSON-LD."""
+
+    JSON_LD = "JsonLd"
+    MICRODATA = "Microdata"
+    OPEN_GRAPH = "OpenGraph"
+
+@final
+class StructuredDataError:
+    """A block of structured data that could not be read, even after the usual mistakes of sites were put right."""
+
+    @property
+    def source(self) -> StructuredDataSource: ...
+    @property
+    def position(self) -> int:
+        """Where the block starts in the page: the UTF-8 byte offset of its '<script'."""
+    @property
+    def message(self) -> str:
+        """What is wrong, as the JSON reader said it."""
+
+@final
+class StructuredData:
+    """The structured data of a page: the items it describes (a product with its offers, breadcrumbs, an article...)."""
+
+    @property
+    def items(self) -> list[StructuredItem]:
+        """The items at the top of the blocks, in the order of the page; arrays and "@graph" are opened."""
+    @property
+    def errors(self) -> list[StructuredDataError]:
+        """The blocks that could not be read."""
+    def find_all(self, type: str) -> list[StructuredItem]:
+        """Every item of the type, at the top or inside another one, in the order of the page; compared without the
+        schema.org prefix and the case ("product" finds "https://schema.org/Product", not "ProductGroup")."""
+    def find(self, type: str) -> StructuredItem | None:
+        """The first item of the type (see find_all), or None."""
+    def find_by_id(self, id: str) -> StructuredItem | None:
+        """The item with this "@id" as it is written; a reference (an object with only "@id") does not count."""
+
+@final
+class StructuredItem:
+    """One item: a product, an offer, a breadcrumb list, an article, a person... with its properties as the page
+    wrote them. Read them through the get_* methods, which take the different ways sites write one thing."""
+
+    @property
+    def types(self) -> list[str]:
+        """The "@type"s without the schema.org prefix; empty when there is none."""
+    @property
+    def id(self) -> str | None:
+        """The "@id" as it is written, trimmed; None when there is none."""
+    @property
+    def source(self) -> StructuredDataSource: ...
+    @property
+    def position(self) -> int:
+        """The UTF-8 byte offset of the '<script' of its block (of the item at the top for one inside another)."""
+    @property
+    def value(self) -> dict[str, Any]:
+        """The item as a dict: numbers as int or Decimal, of a repeated name the last value, strings as written."""
+    def to_json(self) -> str:
+        """The item as compact JSON: numbers and strings as the page wrote them, repeated names kept."""
+    def is_type(self, type: str) -> bool:
+        """Whether the item is of the type, compared without the schema.org prefix and the case."""
+    def has(self, property: str) -> bool:
+        """Whether the item has the property, whatever its value."""
+    def get_string(self, property: str) -> str | None:
+        """The value as text: a string trimmed with HTML entities decoded, a number as written, "true" / "false"; the
+        first one of an array; the "@value" of a value object. None when missing, empty or an item."""
+    def get_strings(self, property: str) -> list[str]:
+        """Every value of the property as text (see get_string)."""
+    def get_decimal(self, property: str) -> Decimal | None:
+        """The value as a number: a JSON number, or a string such as "1990", "1 990,50" or "1,990.50". The first
+        one of an array. None when missing or not a number (or not one that .NET's decimal holds)."""
+    def get_url(self, property: str) -> str | None:
+        """The value as an address, absolute against the page URL: a string, or the "url", "contentUrl" or "@id"
+        of an item (an ImageObject; a reference is followed). The first one of an array."""
+    def get_urls(self, property: str) -> list[str]:
+        """Every address of the property (see get_url)."""
+    def get_item(self, property: str) -> StructuredItem | None:
+        """The first item of the property (see get_items), or None."""
+    def get_items(self, property: str) -> list[StructuredItem]:
+        """The items of the property: one for an object, those of an array; a reference ({"@id":"#offer"}) gives the
+        item with that id on the page when there is one."""

@@ -6,12 +6,14 @@ import threading
 from . import _attrs as at
 from . import _decode as dec
 from . import _forms
+from . import _jsonld
 from . import _links
 from . import _markdown
 from . import _sanitize
 from . import _text
 from ._chars import SPACE, ByteOffsets, ascii_lower, trim_range
 from ._css import CssMatcher, CssSelectorError, CssTree, element_at
+from ._jsonld import StructuredData, StructuredDataError, StructuredDataSource, StructuredItem  # noqa: F401
 from ._parser import BOM, COMMENT, NAMES, is_raw_text, parse_tags
 from ._query import ANY, Query
 from ._xpath import XPathError, XPathMatcher
@@ -97,6 +99,14 @@ def html_to_markdown(html, *, links=True, images=True):
     if not isinstance(html, str):
         raise TypeError("html_to_markdown() takes a str")
     return _markdown.convert_document(Document(html), links, images) if html else ""
+
+
+def json_ld(html, url=None):
+    """The JSON-LD of an HTML page (str or bytes); see Document.json_ld(). With url, relative addresses that the
+    getters give are made absolute against it. An empty page gives no items."""
+    if not isinstance(html, (str, bytes, bytearray, memoryview)):
+        raise TypeError("json_ld() takes a str or bytes")
+    return _jsonld.read_document(Document(html, url)) if len(html) else _jsonld.EMPTY
 
 
 def _policy(allowed_tags, allowed_attributes, url_attributes, allowed_schemes, allowed_css_properties,
@@ -365,6 +375,19 @@ class Document:
         policy = _policy(allowed_tags, allowed_attributes, url_attributes, allowed_schemes, allowed_css_properties,
                          removed_with_content, allow_data_attributes, allow_data_images, absolute_urls, link_rel)
         return _sanitize_document(self, policy)
+
+
+    def json_ld(self):
+        """The structured data of the page read from its <script type="application/ld+json"> blocks: the products,
+        offers, breadcrumbs, articles and organizations it describes for search engines (schema.org).
+
+        `items` are the items at the top of the blocks (arrays and "@graph" opened); find() and find_all() find a type
+        at any depth, find_by_id() and get_items() follow {"@id"} references. The getters take the different ways
+        sites write one thing: 1990 and "1990" (and "1 990,50") give the same get_decimal(), a value or an array of
+        them, &amp; in strings decoded; addresses are made absolute against the page URL. A block that is not JSON is
+        read again with the usual mistakes put right (raw line breaks and bad escapes in strings, trailing commas,
+        comments, CDATA, several objects in one block); what still fails is in `errors`. Nothing is raised."""
+        return _jsonld.read_document(self)
 
 
 class Node:

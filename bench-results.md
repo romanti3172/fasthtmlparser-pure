@@ -77,3 +77,28 @@ column is not comparable.
 | laptops, 38 KB | 215 KB | 39 KB (0.18x) | 500 KB (2.3x) |
 | books, 51 KB | 312 KB | 100 KB (0.32x) | 746 KB (2.4x) |
 | books x10, 510 KB | 3,126 KB | 1,001 KB (0.32x) | 7,694 KB (2.5x) |
+
+## JSON-LD
+
+Results of `python bench/bench_jsonld.py --pages <dir>` (2026-12-18, AMD Ryzen 7 3800X, Windows 10, Python 3.14.10,
+extruct 0.18.0, beautifulsoup4 4.15.0, lxml 6.2.1; the pages of the .NET JsonLdBenchmarks, not in the repository).
+
+| JSON-LD of a page | fasthtmlparser_pure | extruct (JSON-LD) | BeautifulSoup + json |
+|---|---:|---:|---:|
+| books product + JSON-LD, 10 KB | 609 μs | 514 μs (0.84x) | 3,710 μs (6.1x) |
+| bbc, 374 KB | 9,263 μs | 11,208 μs (1.2x) | 43,411 μs (4.7x) |
+| engadget, 341 KB | 10,676 μs | 11,161 μs (1.0x) | 66,922 μs (6.3x) |
+| nike, 797 KB | 15,947 μs | 21,464 μs (1.3x) | 76,199 μs (4.8x) |
+| wikipedia-jsonld, 172 KB | 10,501 μs | 8,131 μs (0.77x) | 55,361 μs (5.3x) |
+
+| peak memory (tracemalloc) | fasthtmlparser_pure | extruct (JSON-LD) | BeautifulSoup + json |
+|---|---:|---:|---:|
+| books product + JSON-LD, 10 KB | 29 KB | 8 KB (0.29x) | 116 KB (4.0x) |
+| bbc, 374 KB | 396 KB | 12 KB (0.03x) | 2,468 KB (6.2x) |
+| engadget, 341 KB | 1,672 KB | 41 KB (0.02x) | 2,287 KB (1.4x) |
+| nike, 797 KB | 2,333 KB | 85 KB (0.04x) | 3,890 KB (1.7x) |
+| wikipedia-jsonld, 172 KB | 1,247 KB | 8 KB (0.01x) | 2,142 KB (1.7x) |
+
+extruct's lxml heap is not visible to tracemalloc. guardian-1, nytimes-5, schema-org-context-object, theverge and
+wikipedia-2 are left out: their blocks are in CDATA, which extruct (JSONDecodeError) and json.loads cannot read;
+json_ld() reads them all without errors.

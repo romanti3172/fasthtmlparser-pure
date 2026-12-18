@@ -1,6 +1,6 @@
 """Conformance of the features with z3l.FastHtmlParser (.NET): testdata/features holds what the .NET version makes of
 the parser's conformance pages (expected-conformance) and of the feature pages (expected), written by
-tools/conformance (see its README). Checked: attributes(), the forms and form(), markdown(), sanitize()."""
+tools/conformance (see its README). Checked: attributes(), the forms and form(), markdown(), sanitize(), json_ld()."""
 
 import json
 from pathlib import Path
@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import fasthtmlparser_pure as fh
+from jsonld_dump import AS_TEXT, dump
 
 ROOT = Path(__file__).parent.parent / "testdata"
 PAGE_URL = "https://Example.com:443/catalog/page-1.html?sort=asc#top"
@@ -104,3 +105,13 @@ def test_sanitize(page, expected):
     assert fh.sanitize_html(doc.source) == want["text"]
     scopes = doc.css("article, main, table, ul, ol, blockquote, pre, dl, form, p")[:6]
     assert [[n.index, n.sanitize()] for n in scopes] == want["scopes"]
+
+
+@pytest.mark.parametrize(("page", "expected"), PAGES)
+def test_json_ld(page, expected):
+    """Every field of jsonLd: the items (types, id, position, value compared as JSON with numbers as text, every
+    getter of every property), the positions of the errors, find_all() for every type and find_by_id() for every id."""
+    doc = fh.parse(page.read_bytes(), url=PAGE_URL)
+    want = json.loads(expected.read_text(encoding="utf-8"), **AS_TEXT)
+    want = dict(want)["jsonLd"]
+    assert json.loads(dump(doc.json_ld()), **AS_TEXT) == want
