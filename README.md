@@ -133,6 +133,46 @@ fh.html_to_markdown("<h2>Title</h2><p>Some <b>bold</b> text</p>")   # "## Title\
 
 The output is the one of z3l.FastHtmlParser (.NET), char for char (see below).
 
+### Sanitize
+
+Untrusted HTML (comments, posts, e-mails, scraped pages) made safe to put in a page: an allowlist sanitizer.
+
+```python
+fh.sanitize_html('<p onclick="steal()">Hi <script>alert(1)</script></p>')   # "<p>Hi </p>"
+
+doc = fh.parse(html, url="https://example.com/post/1")    # relative links are made absolute
+safe = doc.sanitize()                                     # the whole page
+comment = doc.css_first("div.comment").sanitize(          # one part of it, with other options
+    link_rel="nofollow noopener",                         # every kept link gets this rel
+    allowed_tags=fh.SANITIZE_ALLOWED_TAGS | {"iframe"},   # video embeds
+    removed_with_content=fh.SANITIZE_REMOVED_WITH_CONTENT - {"iframe"},
+    allowed_attributes=fh.SANITIZE_ALLOWED_ATTRIBUTES - {"style"},
+)
+```
+
+- Only the allowed tags, attributes, URL schemes (`http`, `https`, `mailto`, `tel`, relative) and CSS properties with
+  plain values are kept. A tag that is not allowed is left out and its text stays; `script`, `style`, form controls,
+  frames and media go with their content.
+- Keyword options (all of `Document.sanitize()`, `Node.sanitize()` and `sanitize_html()`): `allowed_tags`,
+  `allowed_attributes`, `url_attributes` (checked as URLs), `allowed_schemes`, `allowed_css_properties`,
+  `removed_with_content`: sets of names that replace the defaults, the frozensets `fh.SANITIZE_ALLOWED_TAGS`,
+  `SANITIZE_ALLOWED_ATTRIBUTES`, `SANITIZE_URL_ATTRIBUTES`, `SANITIZE_ALLOWED_SCHEMES`,
+  `SANITIZE_ALLOWED_CSS_PROPERTIES`, `SANITIZE_REMOVED_WITH_CONTENT` (case is ignored); `allow_data_attributes=False`
+  (`data-*`), `allow_data_images=False` (`data:image/png;...` in `img src`, never svg), `absolute_urls=True`,
+  `link_rel=None` (the link's own `rel`, if allowed).
+- Never kept, whatever the options say: event handlers (`on*`), `srcdoc`, `script`, `style`, `template`, `noscript`,
+  `svg`, `math`, `base`, `meta`, `link` and the other tags whose content a browser does not read as HTML. Hidden schemes
+  (`JaVaScRiPt:`, `jav&#x09;ascript:`, entities, control chars) are found; CSS with `url(`, `expression`, comments or
+  escapes is dropped.
+- The result is written anew: lower-case tags, attributes in double quotes, every text and value escaped, every
+  element closed and the end tags a browser would imply written where it would imply them. On random broken markup a
+  tokenizer finds only allowed tags and attributes in the result, and sanitizing it again changes nothing
+  (`tests/test_sanitize.py`).
+- One pass over the parsed tags, linear time on any markup (100,000 nested `<div>` included). `sanitize_html("")` is
+  `""`; `Node.sanitize()` keeps the tag itself only when it is allowed.
+
+The output is the one of z3l.FastHtmlParser's `Sanitize()` (.NET), char for char.
+
 To use the Rust package where it is installed and this one elsewhere:
 
 ```python
@@ -162,11 +202,11 @@ tree construction (no implied `<tbody>` or `<html>`), and documents are read-onl
 `tests/test_conformance.py` runs the conformance data of the other ports: on 121 pages (fixtures, broken markup,
 cut-off pages, CR LF, 600-deep nesting, ...) every tag's name, position, text, text with line breaks, attributes,
 navigation and links, and 569 XPath / CSS queries on the document and from three tags of each page, must give exactly
-what z3l.FastHtmlParser (.NET) gives. `tests/test_conformance_features.py` does the same for `attributes()`, the forms,
-`form()` and `markdown()` (of the page, with and without links and images, of `html_to_markdown()` and of the first six blocks
-of each page) on those pages and on 492 more (the HTML snippets of the .NET feature tests): the data in
-`testdata/features` is written by `tools/conformance` (see its README). `tests/test_api.py` is the test suite of the
-Rust-backed package, unchanged.
+what z3l.FastHtmlParser (.NET) gives. `tests/test_conformance_features.py` does the same for `attributes()`, the
+forms, `form()`, `markdown()` (of the page, with and without links and images, of `html_to_markdown()` and of the
+first six blocks of each page) and `sanitize()` (with the default options and two other sets, of `sanitize_html()` and
+of the same blocks) on those pages and on 492 more (the HTML snippets of the .NET feature tests): the data in
+`testdata/features` is written by `tools/conformance` (see its README). `tests/test_api.py` is the test suite of the Rust-backed package, unchanged.
 
 ## Benchmarks
 
@@ -204,6 +244,20 @@ converters markdownify (on BeautifulSoup) and html2text; peak memory of one conv
 | books x10, 510 KB | 72.7 ms, 1.8 MB | 320 ms (4.4x), 6.4 MB | (lxml stops at the first `</html>`) | 194 ms (2.7x), 0.6 MB |
 
 html2text streams the page through `html.parser` and keeps only its output, so it needs less memory.
+
+Sanitize (`python bench/bench_sanitize.py`): from the HTML string to the safe HTML string, parsing included, with the
+same allowlist for all, against bleach (pure Python, on html5lib) and nh3 (native: the Rust crate ammonia).
+
+| Page | fasthtmlparser-pure | bleach (html5lib) | nh3 (Rust ammonia) |
+|---|---:|---:|---:|
+| a comment, 1 KB | 0.27 ms, 9 KB | 2.1 ms (7.6x), 33 KB | 0.12 ms (0.45x) |
+| quotes, 11 KB | 2.5 ms, 91 KB | 11.9 ms (4.8x), 214 KB | 0.62 ms (0.25x) |
+| laptops, 38 KB | 6.4 ms, 215 KB | 26.1 ms (4.1x), 500 KB | 1.4 ms (0.22x) |
+| books, 51 KB | 7.2 ms, 312 KB | 34.7 ms (4.8x), 746 KB | 1.7 ms (0.23x) |
+| books x10, 510 KB | 82 ms, 3.1 MB | 351 ms (4.3x), 7.5 MB | 31 ms (0.37x) |
+
+Peak memory of one call as tracemalloc sees it; nh3's own (Rust) memory is not visible to it, so it is left out.
+bleach keeps the text of scripts as text; nh3 and this package drop it.
 
 ## Development
 

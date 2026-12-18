@@ -53,3 +53,27 @@ not counted).
 | books x10, 510 KB | 1,856 KB | 6,503 KB (3.5x) | — (1) | 578 KB (0.3x) |
 
 (1) lxml stops at the first </html>: of the ten pages it converts the first one only.
+
+## Sanitize
+
+Results of `python bench/bench_sanitize.py` (2026-12-18, AMD Ryzen 7 3800X, Windows 10, Python 3.14.10, nh3 0.3.8,
+bleach 6.4.0 with tinycss2; CPU idle when started, the best of seven rounds). From the HTML string to the safe HTML
+string, parsing included; the same allowed tags, attributes, schemes and CSS properties for all three. nh3 is native
+code (Rust ammonia on html5ever): tracemalloc sees only the strings it hands back, not its Rust heap, so its memory
+column is not comparable.
+
+| Sanitize | fasthtmlparser_pure | nh3 (Rust ammonia) | bleach (html5lib) |
+|---|---:|---:|---:|
+| comment, 1 KB | 269 μs | 122 μs (0.45x) | 2,054 μs (7.6x) |
+| quotes, 11 KB | 2,483 μs | 621 μs (0.25x) | 11,881 μs (4.8x) |
+| laptops, 38 KB | 6,401 μs | 1,437 μs (0.22x) | 26,088 μs (4.1x) |
+| books, 51 KB | 7,193 μs | 1,690 μs (0.23x) | 34,691 μs (4.8x) |
+| books x10, 510 KB | 82,440 μs | 30,576 μs (0.37x) | 351,278 μs (4.3x) |
+
+| peak memory (tracemalloc) | fasthtmlparser_pure | nh3 (Rust ammonia) | bleach (html5lib) |
+|---|---:|---:|---:|
+| comment, 1 KB | 9 KB | 1 KB (0.09x) | 33 KB (3.7x) |
+| quotes, 11 KB | 91 KB | 32 KB (0.36x) | 214 KB (2.4x) |
+| laptops, 38 KB | 215 KB | 39 KB (0.18x) | 500 KB (2.3x) |
+| books, 51 KB | 312 KB | 100 KB (0.32x) | 746 KB (2.4x) |
+| books x10, 510 KB | 3,126 KB | 1,001 KB (0.32x) | 7,694 KB (2.5x) |

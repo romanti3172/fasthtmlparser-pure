@@ -8,6 +8,7 @@ from . import _decode as dec
 from . import _forms
 from . import _links
 from . import _markdown
+from . import _sanitize
 from . import _text
 from ._chars import SPACE, ByteOffsets, ascii_lower, trim_range
 from ._css import CssMatcher, CssSelectorError, CssTree, element_at
@@ -96,6 +97,31 @@ def html_to_markdown(html, *, links=True, images=True):
     if not isinstance(html, str):
         raise TypeError("html_to_markdown() takes a str")
     return _markdown.convert_document(Document(html), links, images) if html else ""
+
+
+def _policy(allowed_tags, allowed_attributes, url_attributes, allowed_schemes, allowed_css_properties,
+            removed_with_content, allow_data_attributes, allow_data_images, absolute_urls, link_rel):
+    return _sanitize.policy(allowed_tags, allowed_attributes, url_attributes, allowed_schemes, allowed_css_properties,
+                            removed_with_content, allow_data_attributes, allow_data_images, absolute_urls, link_rel)
+
+
+def _sanitize_document(doc, policy):
+    html = _sanitize.xml_as_html(doc.src)
+    if html is not None:
+        doc = Document(html, doc.url or None)
+    return _sanitize.sanitize_document(doc, policy)
+
+
+def sanitize_html(html, *, allowed_tags=None, allowed_attributes=None, url_attributes=None, allowed_schemes=None,
+                  allowed_css_properties=None, removed_with_content=None, allow_data_attributes=False,
+                  allow_data_images=False, absolute_urls=True, link_rel=None):
+    """An HTML fragment or page made safe to put in a page; see Document.sanitize(). "" for "". Links stay as written:
+    to make them absolute, parse the page with its URL and call sanitize() on the document."""
+    if not isinstance(html, str):
+        raise TypeError("sanitize_html() takes a str")
+    policy = _policy(allowed_tags, allowed_attributes, url_attributes, allowed_schemes, allowed_css_properties,
+                     removed_with_content, allow_data_attributes, allow_data_images, absolute_urls, link_rel)
+    return _sanitize_document(Document(html), policy) if html else ""
 
 
 class Document:
@@ -319,6 +345,26 @@ class Document:
         links and images are absolute when the document has a URL. links=False keeps only the text of links,
         images=False leaves images out. Lines end with LF; no line break at the start or the end."""
         return _markdown.convert_document(self, links, images)
+
+    def sanitize(self, *, allowed_tags=None, allowed_attributes=None, url_attributes=None, allowed_schemes=None,
+                 allowed_css_properties=None, removed_with_content=None, allow_data_attributes=False,
+                 allow_data_images=False, absolute_urls=True, link_rel=None):
+        """The whole document made safe to put in a page (untrusted HTML: comments, posts, e-mails, scraped pages).
+        Only the allowed tags, attributes, URL schemes and CSS properties are kept; a tag that is not allowed is left
+        out and its text stays; script, style, form controls, frames and media go with their content. Event handlers,
+        srcdoc, script, style, template, svg, math and the other tags whose content a browser does not read as HTML
+        are never kept, whatever the options say. The result is written anew: lower-case tags, attributes in double
+        quotes, every text and value escaped, every element closed. Relative links are made absolute when the
+        document has a URL.
+
+        Options: allowed_tags, allowed_attributes, url_attributes, allowed_schemes, allowed_css_properties and
+        removed_with_content are sets of names that replace the defaults (SANITIZE_ALLOWED_TAGS and the other
+        SANITIZE_* frozensets; case is ignored); allow_data_attributes keeps data-*; allow_data_images keeps
+        data:image/... in img src (not svg); absolute_urls=False keeps relative links as written; link_rel is the rel
+        every kept link gets in place of its own (e.g. "nofollow noopener")."""
+        policy = _policy(allowed_tags, allowed_attributes, url_attributes, allowed_schemes, allowed_css_properties,
+                         removed_with_content, allow_data_attributes, allow_data_images, absolute_urls, link_rel)
+        return _sanitize_document(self, policy)
 
 
 class Node:
@@ -632,6 +678,15 @@ class Node:
         """The tag as Markdown: the tag itself with its content, so a heading gives "## Title", a link
         "[text](address)", a table a table. "" when nothing in it is shown. Options as for Document.markdown()."""
         return _markdown.convert_tag(self._doc, self._i, links, images)
+
+    def sanitize(self, *, allowed_tags=None, allowed_attributes=None, url_attributes=None, allowed_schemes=None,
+                 allowed_css_properties=None, removed_with_content=None, allow_data_attributes=False,
+                 allow_data_images=False, absolute_urls=True, link_rel=None):
+        """The tag with its content, sanitized; the tag itself is kept only when it is allowed (a body gives its
+        content). Options as for Document.sanitize()."""
+        policy = _policy(allowed_tags, allowed_attributes, url_attributes, allowed_schemes, allowed_css_properties,
+                         removed_with_content, allow_data_attributes, allow_data_images, absolute_urls, link_rel)
+        return _sanitize.sanitize_tag(self._doc, self._i, policy)
 
     def __eq__(self, other):
         return isinstance(other, Node) and other._doc is self._doc and other._i == self._i

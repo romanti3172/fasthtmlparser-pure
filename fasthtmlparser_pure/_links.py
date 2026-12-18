@@ -16,7 +16,7 @@ class UrlError(Exception):
 
 class Url:
     __slots__ = ("scheme", "opaque", "user", "host", "path", "raw_path", "force_query", "raw_query", "fragment",
-                 "raw_fragment")
+                 "raw_fragment", "force_fragment")
 
     def __init__(self):
         self.scheme = b""
@@ -29,6 +29,7 @@ class Url:
         self.raw_query = b""
         self.fragment = b""  # decoded
         self.raw_fragment = b""
+        self.force_fragment = False  # a '#' with nothing after it: System.Uri keeps it
 
     def copy(self):
         u = Url()
@@ -235,6 +236,7 @@ def parse_url(raw_url):
     h = raw_url.find(b"#")
     u = _parse_no_fragment(raw_url if h < 0 else raw_url[:h])
     if h >= 0:
+        u.force_fragment = True
         frag = raw_url[h + 1:]
         u.fragment = unescape(frag, MODE_FRAGMENT)
         u.raw_fragment = b"" if escape(u.fragment, MODE_FRAGMENT) == frag else frag
@@ -340,9 +342,10 @@ def resolve_reference(base, ref):
         return url
     if not ref.path and not ref.force_query and not ref.raw_query:
         url.raw_query = base.raw_query
-        if not ref.fragment:
+        if not ref.fragment and not ref.force_fragment:  # System.Uri: "#" ends with an empty fragment
             url.fragment = base.fragment
             url.raw_fragment = base.raw_fragment
+            url.force_fragment = base.force_fragment
     if not ref.path and base.opaque:
         url.opaque = base.opaque
         url.user = None
@@ -433,7 +436,7 @@ def display_string(u):
         b += u.opaque
     if u.raw_query or u.force_query:
         b += b"?" + _unescape_for_display(u.raw_query)
-    if u.fragment:
+    if u.fragment or u.force_fragment:
         b += b"#" + _unescape_for_display(_escaped_fragment(u))
     return bytes(b).decode("utf-8", "replace")
 
@@ -472,6 +475,12 @@ def correct_link(raw, page_url, base):
     link = dec.decode(raw, True) if "&" in raw or "\r" in raw else raw
     if base is None or _absolute_link(link):
         return link
+    resolved = resolve_link(link, base)
+    return link if resolved is None else resolved
+
+
+def resolve_link(link, base):
+    """A decoded link made absolute against the parsed page URL as System.Uri combines them; None when it cannot be."""
     link_trimmed = trim_space(link)
     try:
         return display_string(resolve_reference(base, parse_url(_b(link_trimmed))))
@@ -486,7 +495,7 @@ def correct_link(raw, page_url, base):
             return display_string(resolve_reference(base, parse_url(_b(relative)))).translate(_FROM_STAND_INS)
         except UrlError:
             pass
-    return link
+    return None
 
 
 # control chars stand in the link as private-use chars while it is resolved

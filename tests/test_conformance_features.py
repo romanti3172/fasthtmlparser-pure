@@ -1,6 +1,6 @@
 """Conformance of the features with z3l.FastHtmlParser (.NET): testdata/features holds what the .NET version makes of
 the parser's conformance pages (expected-conformance) and of the feature pages (expected), written by
-tools/conformance (see its README). Checked: attributes(), the forms and form(), markdown()."""
+tools/conformance (see its README). Checked: attributes(), the forms and form(), markdown(), sanitize()."""
 
 import json
 from pathlib import Path
@@ -79,3 +79,28 @@ def test_markdown(page, expected):
     assert doc.markdown(images=False) == want["pageLinksOnly"]
     assert fh.html_to_markdown(doc.source) == want["text"]
     assert markdown_scopes(doc) == want["scopes"]
+
+
+# The two option sets of tools/conformance/Features.cs besides the default one, so that every switch is used.
+SANITIZE_A = dict(
+    link_rel="nofollow noopener",
+    allowed_attributes=fh.SANITIZE_ALLOWED_ATTRIBUTES - {"style"},
+    allowed_tags=fh.SANITIZE_ALLOWED_TAGS | {"iframe"},
+    removed_with_content=fh.SANITIZE_REMOVED_WITH_CONTENT - {"iframe"},
+    allowed_schemes=fh.SANITIZE_ALLOWED_SCHEMES | {"ftp"},
+    allowed_css_properties=fh.SANITIZE_ALLOWED_CSS_PROPERTIES - {"color"},
+)
+SANITIZE_B = dict(allow_data_attributes=True, allow_data_images=True, absolute_urls=False)
+
+
+@pytest.mark.parametrize(("page", "expected"), PAGES)
+def test_sanitize(page, expected):
+    doc = fh.parse(page.read_bytes(), url=PAGE_URL)
+    want = json.loads(expected.read_text(encoding="utf-8"))["sanitize"]
+
+    assert doc.sanitize() == want["page"]
+    assert doc.sanitize(**SANITIZE_A) == want["pageA"]
+    assert doc.sanitize(**SANITIZE_B) == want["pageB"]
+    assert fh.sanitize_html(doc.source) == want["text"]
+    scopes = doc.css("article, main, table, ul, ol, blockquote, pre, dl, form, p")[:6]
+    assert [[n.index, n.sanitize()] for n in scopes] == want["scopes"]
