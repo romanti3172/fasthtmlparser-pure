@@ -301,6 +301,22 @@ same allowlist for all, against bleach (pure Python, on html5lib) and nh3 (nativ
 Peak memory of one call as tracemalloc sees it; nh3's own (Rust) memory is not visible to it, so it is left out.
 bleach keeps the text of scripts as text; nh3 and this package drop it.
 
+JSON-LD (`python bench/bench_jsonld.py`): from the HTML string to the data, against extruct (its JSON-LD extractor
+only) and BeautifulSoup + `json.loads`; `json_ld()` also repairs blocks, opens `"@graph"` and makes the items.
+
+| Page | fasthtmlparser-pure | extruct (JSON-LD, lxml) | BeautifulSoup (lxml) + json |
+|---|---:|---:|---:|
+| books product + a shop's JSON-LD, 10 KB | 0.61 ms, 29 KB | 0.51 ms (0.84x) | 3.7 ms (6.1x), 116 KB |
+| BBC News front page, 374 KB | 9.3 ms, 396 KB | 11.2 ms (1.2x) | 43.4 ms (4.7x), 2.5 MB |
+| Engadget article, 341 KB | 10.7 ms, 1.7 MB | 11.2 ms (1.0x) | 66.9 ms (6.3x), 2.3 MB |
+| Nike product page, 797 KB | 15.9 ms, 2.3 MB | 21.5 ms (1.3x) | 76.2 ms (4.8x), 3.9 MB |
+| Wikipedia article, 172 KB | 10.5 ms, 1.2 MB | 8.1 ms (0.77x) | 55.4 ms (5.3x), 2.1 MB |
+
+extruct parses the page with lxml (C), whose memory tracemalloc does not see, so its memory is left out. On five
+more pages (The Guardian, The New York Times, The Verge, Wikipedia, a schema.org test page: blocks wrapped in CDATA,
+as Mozilla Readability's test pages have them) only `json_ld()` reads the data: extruct raises `JSONDecodeError` and
+`json.loads` finds nothing. The third-party pages are not in the repository (`--pages <dir>`).
+
 ## Development
 
 ```
