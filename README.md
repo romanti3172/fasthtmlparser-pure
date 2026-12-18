@@ -98,6 +98,41 @@ or the first enabled option when none is); an option without `value` sends its t
 breaks are sent as CR LF; text fields drop line breaks, `url` and `email` are trimmed; submit and image buttons are sent
 only as the submitter (`name.x=0`, `name.y=0` for an image); file inputs are left out.
 
+### Markdown
+
+A page, or any part of it, as Markdown (CommonMark with the GitHub tables, strikethrough and task lists): for a
+language model, a search index, a note to keep.
+
+```python
+doc = fh.parse(html, url="https://example.com/blog/post")
+
+page = doc.markdown()                                  # the whole page
+article = doc.find("article").markdown()               # one part of it
+specs = doc.css_first("table.specs").markdown()        # "| Name | Value |\n| --- | --- |\n| ..."
+text = doc.find("main").markdown(links=False, images=False)   # only the text and its structure
+
+fh.html_to_markdown("<h2>Title</h2><p>Some <b>bold</b> text</p>")   # "## Title\n\nSome **bold** text"
+```
+
+- Headings, paragraphs, line breaks, emphasis, strikethrough, quotes, rules, nested lists (numbered from their `start`,
+  task lists with checkboxes), definition lists, code spans, code blocks with their language (`class="language-…"`),
+  links and images with their titles.
+- A table of data becomes a GitHub table: `colspan` and `rowspan` keep the columns in place, and a table without a
+  heading row gets an empty one. A table that only lays out a page (a table inside it, a single column,
+  `role="presentation"`) is written as the blocks in its cells.
+- Only what a browser shows: `head`, `script`, `style`, `noscript`, `template`, comments, `svg` and form controls are
+  left out.
+- Links and images are absolute when the document has a URL, the same addresses as `href` / `src` give. An image that
+  a script loads on scroll is taken from `data-src`; a link without an address or with a script is written as its text.
+- Text gets a backslash only where Markdown would read it as its own: `snake_case`, `2 * 3`, `[1]` and `AT&T` stay as
+  they are; `*text*`, or a line that starts with `#`, `-` or `1.`, is escaped. Emphasis that Markdown would not take
+  for emphasis (`**Note:**text`) gets an empty comment next to it, two lists in a row get different markers, a link
+  around several blocks becomes a link in each of them.
+- One pass over the parsed tags, linear time on any markup. Lines end with LF; the result has no line break at its
+  start or end. `html_to_markdown("")` is `""`; `markdown()` of a tag with nothing to show is `""`.
+
+The output is the one of z3l.FastHtmlParser (.NET), char for char (see below).
+
 To use the Rust package where it is installed and this one elsewhere:
 
 ```python
@@ -127,8 +162,9 @@ tree construction (no implied `<tbody>` or `<html>`), and documents are read-onl
 `tests/test_conformance.py` runs the conformance data of the other ports: on 121 pages (fixtures, broken markup,
 cut-off pages, CR LF, 600-deep nesting, ...) every tag's name, position, text, text with line breaks, attributes,
 navigation and links, and 569 XPath / CSS queries on the document and from three tags of each page, must give exactly
-what z3l.FastHtmlParser (.NET) gives. `tests/test_conformance_features.py` does the same for `attributes()`, the forms
-and `form()` on those pages and on 492 more (the HTML snippets of the .NET feature tests): the data in
+what z3l.FastHtmlParser (.NET) gives. `tests/test_conformance_features.py` does the same for `attributes()`, the forms,
+`form()` and `markdown()` (of the page, with and without links and images, of `html_to_markdown()` and of the first six blocks
+of each page) on those pages and on 492 more (the HTML snippets of the .NET feature tests): the data in
 `testdata/features` is written by `tools/conformance` (see its README). `tests/test_api.py` is the test suite of the
 Rust-backed package, unchanged.
 
@@ -156,6 +192,18 @@ Scrape a page: parse and extract the records (books: 20 × title, price, rating;
 | 20 books, CSS | 2,827 μs | 22,535 μs | parsel 2,552 μs | 579 μs | |
 | 20 books, XPath | 3,906 μs | | lxml 2,778 μs | | |
 | 10 quotes | 949 μs | 6,770 μs | parsel 1,057 μs | 282 μs | 66 μs |
+
+HTML to Markdown (`python bench/bench_markdown.py`): parse the page and convert it, against the pure-Python
+converters markdownify (on BeautifulSoup) and html2text; peak memory of one conversion as tracemalloc sees it.
+
+| Page | fasthtmlparser-pure | markdownify (BeautifulSoup, html.parser) | markdownify (BeautifulSoup, lxml) | html2text |
+|---|---:|---:|---:|---:|
+| quotes, 11 KB | 2.8 ms, 64 KB | 9.7 ms (3.5x), 223 KB | 8.6 ms (3.1x), 216 KB | 5.5 ms (2.0x), 28 KB |
+| laptops, 38 KB | 5.3 ms, 121 KB | 24.1 ms (4.6x), 578 KB | 21.9 ms (4.1x), 547 KB | 13.5 ms (2.5x), 41 KB |
+| books, 51 KB | 8.1 ms, 183 KB | 32.3 ms (4.0x), 684 KB | 25.9 ms (3.2x), 617 KB | 19.4 ms (2.4x), 62 KB |
+| books x10, 510 KB | 72.7 ms, 1.8 MB | 320 ms (4.4x), 6.4 MB | (lxml stops at the first `</html>`) | 194 ms (2.7x), 0.6 MB |
+
+html2text streams the page through `html.parser` and keeps only its output, so it needs less memory.
 
 ## Development
 

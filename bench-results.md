@@ -30,3 +30,26 @@ Python 3.14.10, Windows, AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD
 | selectolax CSS | 282 μs |
 | parsel CSS | 1,057 μs |
 | BeautifulSoup (lxml) CSS | 5,852 μs |
+
+## HTML -> Markdown
+
+Results of `python bench/bench_markdown.py` (2026-12-18, AMD Ryzen 7 3800X, Windows 10, Python 3.14.10, markdownify
+1.2.4, html2text 2025.4.15, beautifulsoup4 4.15.0, lxml 6.2.1; the machine was busy with other work: the best of seven
+rounds). Time includes parsing; memory is the peak of one conversion as tracemalloc sees it (lxml's own C memory is
+not counted).
+
+| HTML -> Markdown | fasthtmlparser_pure | markdownify (BeautifulSoup, html.parser) | markdownify (BeautifulSoup, lxml) | html2text |
+|---|---:|---:|---:|---:|
+| quotes, 11 KB | 2,769 μs | 9,744 μs (3.5x) | 8,583 μs (3.1x) | 5,502 μs (2.0x) |
+| laptops, 38 KB | 5,296 μs | 24,115 μs (4.6x) | 21,860 μs (4.1x) | 13,457 μs (2.5x) |
+| books, 51 KB | 8,145 μs | 32,309 μs (4.0x) | 25,882 μs (3.2x) | 19,419 μs (2.4x) |
+| books x10, 510 KB | 72,659 μs | 319,892 μs (4.4x) | — (1) | 193,846 μs (2.7x) |
+
+| peak memory | fasthtmlparser_pure | markdownify (BeautifulSoup, html.parser) | markdownify (BeautifulSoup, lxml) | html2text |
+|---|---:|---:|---:|---:|
+| quotes, 11 KB | 64 KB | 223 KB (3.5x) | 216 KB (3.4x) | 28 KB (0.4x) |
+| laptops, 38 KB | 121 KB | 578 KB (4.8x) | 547 KB (4.5x) | 41 KB (0.3x) |
+| books, 51 KB | 183 KB | 684 KB (3.7x) | 617 KB (3.4x) | 62 KB (0.3x) |
+| books x10, 510 KB | 1,856 KB | 6,503 KB (3.5x) | — (1) | 578 KB (0.3x) |
+
+(1) lxml stops at the first </html>: of the ten pages it converts the first one only.

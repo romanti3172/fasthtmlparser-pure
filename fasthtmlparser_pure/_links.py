@@ -72,6 +72,10 @@ def _should_escape(c, mode):
 
 # escape decisions by byte, per mode
 SHOULD_ESCAPE = tuple(tuple(_should_escape(c, m) for c in range(256)) for m in range(4))
+# A path written for display (display_string): System.Uri never escapes the sub-delimiters "!'()*" that net/url
+# escapes in a path, so "/a b/c(d)" is shown as "/a b/c(d)", not "/a b/c%28d%29".
+MODE_DISPLAY_PATH = 4
+SHOULD_ESCAPE = SHOULD_ESCAPE + (tuple(SHOULD_ESCAPE[MODE_PATH][c] and c not in b"!'()*" for c in range(256)),)
 
 
 def _unhex(c):
@@ -165,7 +169,7 @@ def _set_path(u, p):
     u.raw_path = b"" if escape(u.path, MODE_PATH) == p else p
 
 
-def _escaped_path(u):
+def _escaped_path(u, mode=MODE_PATH):
     if u.raw_path and _valid_encoded(u.raw_path, MODE_PATH):
         try:
             if unescape(u.raw_path, MODE_PATH) == u.path:
@@ -174,7 +178,7 @@ def _escaped_path(u):
             pass
     if u.path == b"*":
         return b"*"
-    return escape(u.path, MODE_PATH)
+    return escape(u.path, mode)
 
 
 def _escaped_fragment(u):
@@ -421,7 +425,7 @@ def display_string(u):
             b += host.decode("utf-8", "replace").lower().encode("utf-8")
             if port and port != DEFAULT_PORTS.get(scheme):
                 b += b":" + port
-        path = _escaped_path(u)
+        path = _escaped_path(u, MODE_DISPLAY_PATH)
         if not path and u.host:
             path = b"/"
         b += _unescape_for_display(path)
@@ -468,10 +472,40 @@ def correct_link(raw, page_url, base):
     link = dec.decode(raw, True) if "&" in raw or "\r" in raw else raw
     if base is None or _absolute_link(link):
         return link
+    link_trimmed = trim_space(link)
     try:
-        return display_string(resolve_reference(base, parse_url(_b(trim_space(link)))))
+        return display_string(resolve_reference(base, parse_url(_b(link_trimmed))))
     except UrlError:
-        return link
+        pass
+    # System.Uri resolves relative links that net/url refuses: with control chars ("jav\tascript:x"), with a ':' in
+    # the first segment that does not end a scheme ("java script:x", ":x"), with a '%' that is no escape ("50%").
+    # Their control chars stay as they are, such a '%' is "%25".
+    relative = _uri_relative(link_trimmed)
+    if relative is not None:
+        try:
+            return display_string(resolve_reference(base, parse_url(_b(relative)))).translate(_FROM_STAND_INS)
+        except UrlError:
+            pass
+    return link
+
+
+# control chars stand in the link as private-use chars while it is resolved
+_STAND_IN = 0xF700
+_TO_STAND_INS = {c: _STAND_IN + c for c in (*range(0x20), 0x7F)}
+_FROM_STAND_INS = {_STAND_IN + c: c for c in (*range(0x20), 0x7F)}
+_HAS_STAND_IN = re.compile("[\uf700-\uf71f\uf77f]")
+_FIRST_SEGMENT = re.compile("[^/?#]*")
+_LONE_PERCENT = re.compile("%(?![0-9a-fA-F]{2})")
+
+
+def _uri_relative(link):
+    """The link as net/url reads it the way System.Uri reads a relative link, or None."""
+    if not link or _HAS_STAND_IN.search(link):
+        return None
+    link = _LONE_PERCENT.sub("%25", link.translate(_TO_STAND_INS))
+    if link[0] not in "/?#" and ":" in _FIRST_SEGMENT.match(link).group():
+        link = "./" + link
+    return link
 
 
 def after_scheme(raw_href, scheme):

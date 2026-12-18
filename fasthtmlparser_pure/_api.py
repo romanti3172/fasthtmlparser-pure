@@ -7,6 +7,7 @@ from . import _attrs as at
 from . import _decode as dec
 from . import _forms
 from . import _links
+from . import _markdown
 from . import _text
 from ._chars import SPACE, ByteOffsets, ascii_lower, trim_range
 from ._css import CssMatcher, CssSelectorError, CssTree, element_at
@@ -87,6 +88,14 @@ def html_to_text_line_breaks(html):
     if not isinstance(html, str):
         raise TypeError("html_to_text_line_breaks() takes a str")
     return _text.clear_tags_line_breaks(html)
+
+
+def html_to_markdown(html, *, links=True, images=True):
+    """An HTML fragment or page as Markdown; see Document.markdown(). "" for "". Links and images stay as written:
+    to make them absolute, parse the page with its URL and call markdown() on the document."""
+    if not isinstance(html, str):
+        raise TypeError("html_to_markdown() takes a str")
+    return _markdown.convert_document(Document(html), links, images) if html else ""
 
 
 class Document:
@@ -303,6 +312,13 @@ class Document:
     def forms(self):
         """All forms of the document, in document order."""
         return [Form(Node(self, i)) for i in _forms.forms(self, 0, INF)]
+
+    def markdown(self, *, links=True, images=True):
+        """The whole document as Markdown (CommonMark with the GitHub tables, strikethrough and task lists):
+        headings, lists, links, images, tables, code blocks, quotes and emphasis. Only what a browser shows is text;
+        links and images are absolute when the document has a URL. links=False keeps only the text of links,
+        images=False leaves images out. Lines end with LF; no line break at the start or the end."""
+        return _markdown.convert_document(self, links, images)
 
 
 class Node:
@@ -609,6 +625,13 @@ class Node:
         """The forms inside this tag, in document order."""
         d = self._doc
         return [Form(Node(d, i)) for i in _forms.forms(d, self._i + 1, d.ends[self._i])]
+
+    # ----- Markdown -----
+
+    def markdown(self, *, links=True, images=True):
+        """The tag as Markdown: the tag itself with its content, so a heading gives "## Title", a link
+        "[text](address)", a table a table. "" when nothing in it is shown. Options as for Document.markdown()."""
+        return _markdown.convert_tag(self._doc, self._i, links, images)
 
     def __eq__(self, other):
         return isinstance(other, Node) and other._doc is self._doc and other._i == self._i

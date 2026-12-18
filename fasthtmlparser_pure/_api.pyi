@@ -21,6 +21,8 @@ def html_to_text(html: str) -> str:
 
 def html_to_text_line_breaks(html: str) -> str:
     """The text of an HTML fragment with the visible line structure kept."""
+def html_to_markdown(html: str, *, links: bool = True, images: bool = True) -> str:
+    """An HTML fragment or page as Markdown; see Document.markdown(). "" for "". Links and images stay as written."""
 
 @final
 class Document:
@@ -89,6 +91,9 @@ class Document:
         """The first value the XPath expression selects, or ""."""
     def forms(self) -> list[Form]:
         """All forms of the document, in document order."""
+    def markdown(self, *, links: bool = True, images: bool = True) -> str:
+        """The whole document as Markdown (CommonMark with the GitHub tables, strikethrough and task lists).
+        links=False keeps only the text of links, images=False leaves images out."""
 
 @final
 class Node:
@@ -318,6 +323,8 @@ class Node:
         id; otherwise the nearest enclosing <form>. None when there is none."""
     def forms(self) -> list[Form]:
         """The forms inside this tag, in document order."""
+    def markdown(self, *, links: bool = True, images: bool = True) -> str:
+        """The tag as Markdown: the tag itself with its content. "" when nothing in it is shown."""
     def __eq__(self, other: object) -> bool: ...
     def __hash__(self) -> int: ...
 
