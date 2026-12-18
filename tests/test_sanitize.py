@@ -3,6 +3,7 @@ ArticleAndSanitizerHardeningTests.cs (linear time) and the random-markup check: 
 and attributes as a tokenizer reads it (html.parser of the standard library here, AngleSharp in .NET), and sanitizing
 it again changes nothing."""
 
+import gc
 import os
 import random
 import time
@@ -203,13 +204,20 @@ def test_hostile_markup_is_sanitized_in_linear_time(name):
 def test_deep_nesting_scales_linearly():
     def run(n):
         doc = fh.parse("<div>" * n + "x" + "</div>" * n)
-        started = time.perf_counter()
-        doc.sanitize()
-        return time.perf_counter() - started
+        # the garbage collector and, on PyPy, the JIT warming up make single runs noisy: best of several, GC off
+        gc.collect()
+        gc.disable()
+        try:
+            started = time.perf_counter()
+            doc.sanitize()
+            return time.perf_counter() - started
+        finally:
+            gc.enable()
 
-    run(1000)
-    small = min(run(20_000) for _ in range(2))
-    large = min(run(80_000) for _ in range(2))
+    for _ in range(3):
+        run(20_000)
+    small = min(run(20_000) for _ in range(3))
+    large = min(run(80_000) for _ in range(3))
     assert large < small * 4 * 3, (small, large)  # 4x the markup: well under 12x the time
 
 
