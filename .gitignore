@@ -5,3 +5,5 @@ __pycache__/
 /dist
 /bench-out.txt
 .pytest_cache/
+/tools/conformance/bin
+/tools/conformance/obj

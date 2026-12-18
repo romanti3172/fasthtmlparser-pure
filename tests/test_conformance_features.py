@@ -1,0 +1,62 @@
+"""Conformance of the features with z3l.FastHtmlParser (.NET): testdata/features holds what the .NET version makes of
+the parser's conformance pages (expected-conformance) and of the feature pages (expected), written by
+tools/conformance (see its README). This stage checks attributes(), the forms and form()."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+import fasthtmlparser_pure as fh
+
+ROOT = Path(__file__).parent.parent / "testdata"
+PAGE_URL = "https://Example.com:443/catalog/page-1.html?sort=asc#top"
+
+SETS = (
+    (ROOT / "conformance" / "input", ROOT / "features" / "expected-conformance"),
+    (ROOT / "features" / "input", ROOT / "features" / "expected"),
+)
+PAGES = [
+    pytest.param(inp / f"{p.stem}.html", p, id=f"{exp.name}/{p.stem}")
+    for inp, exp in SETS
+    for p in sorted(exp.glob("*.json"))
+]
+
+
+def fields_json(fields):
+    return [[name, value] for name, value in fields]
+
+
+@pytest.mark.parametrize(("page", "expected"), PAGES)
+def test_attributes_and_forms(page, expected):
+    doc = fh.parse(page.read_bytes(), url=PAGE_URL)
+    want = json.loads(expected.read_text(encoding="utf-8"))
+
+    attributes = []
+    for n in doc:
+        row = [[a.name, a.value, a.body, a.has_value] for a in n.attributes()]
+        if row:
+            attributes.append([n.index, row])
+    assert attributes == want["attributes"]
+
+    forms = []
+    for f in doc.forms():
+        controls = f.controls()
+        forms.append({
+            "tag": f.node.index,
+            "action": f.action,
+            "method": f.method,
+            "enctype": f.enctype,
+            "controls": [c.index for c in controls],
+            "fields": fields_json(f.fields()),
+            "fieldsBySubmitter": [[c.index, fields_json(f.fields(c))] for c in controls],
+        })
+    assert forms == want["forms"]
+
+    form_of = [[n.index, f.node.index] for n in doc if (f := n.form()) is not None]
+    assert form_of == want["formOf"]
+
+
+def test_every_page_is_there():
+    for inp, exp in SETS:
+        assert sorted(p.stem for p in inp.glob("*.html")) == sorted(p.stem for p in exp.glob("*.json"))

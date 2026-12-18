@@ -13,9 +13,11 @@ text, attributes and entities are read when they are asked for. The API is the o
 """
 
 from ._api import (
+    Attribute,
     CssQuery,
     CssSelectorError,
     Document,
+    Form,
     Node,
     XPathError,
     XPathQuery,
@@ -28,9 +30,11 @@ from ._api import (
 __version__ = "0.1.5"
 
 __all__ = [
+    "Attribute",
     "CssQuery",
     "CssSelectorError",
     "Document",
+    "Form",
     "Node",
     "XPathError",
     "XPathQuery",

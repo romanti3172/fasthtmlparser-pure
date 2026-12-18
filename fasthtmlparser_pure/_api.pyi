@@ -87,6 +87,8 @@ class Document:
         result of count(), sum(), string(), ..."""
     def xpath_value(self, expression: str) -> str:
         """The first value the XPath expression selects, or ""."""
+    def forms(self) -> list[Form]:
+        """All forms of the document, in document order."""
 
 @final
 class Node:
@@ -126,6 +128,10 @@ class Node:
     @property
     def attrs(self) -> dict[str, str]:
         """The attributes as a dict of decoded values, names in lower case (the first of a repeated name wins)."""
+    def attributes(self) -> list[Attribute]:
+        """All attributes in source order, as a browser reads them: names in lower case, values decoded, and of
+        attributes with the same name only the first one (<a id=1 ID=2> has one id, "1"). Empty for a comment, a
+        doctype or an XML declaration."""
     def attr(self, name: str) -> str:
         """The decoded value of the first attribute with the name (case-insensitive); "" when it is missing."""
     def attr_raw(self, name: str) -> str:
@@ -307,6 +313,63 @@ class Node:
         """The values the XPath expression selects from this tag."""
     def xpath_value(self, expression: str) -> str:
         """The first value the XPath expression selects from this tag, or ""."""
+    def form(self) -> Form | None:
+        """The form of the tag: the tag itself when it is a <form>; for a control with form="id" the form with that
+        id; otherwise the nearest enclosing <form>. None when there is none."""
+    def forms(self) -> list[Form]:
+        """The forms inside this tag, in document order."""
+    def __eq__(self, other: object) -> bool: ...
+    def __hash__(self) -> int: ...
+
+
+@final
+class Attribute:
+    """An attribute of a tag, as Node.attributes() returns it: the name in lower case and the value decoded, as a
+    browser reads them. `name, value = attribute` unpacks it."""
+    @property
+    def name(self) -> str:
+        """The name in lower case (DATA-ID: data-id)."""
+    @property
+    def value(self) -> str:
+        """The value with character references decoded (title="It&#39;s": It's), as Node.attr() returns it; "" for an
+        attribute without a value (<input disabled>)."""
+    @property
+    def body(self) -> str:
+        """The value exactly as written in the source, as Node.attr_raw() returns it."""
+    @property
+    def has_value(self) -> bool:
+        """Whether the attribute has a value: False for <input disabled>, True for disabled=""."""
+    def __iter__(self) -> Iterator[str]: ...
+    def __eq__(self, other: object) -> bool: ...
+    def __hash__(self) -> int: ...
+
+
+@final
+class Form:
+    """A <form> and what a browser would send when it is submitted: action, method, enctype and fields(). Get one
+    with Node.form() or Document.forms()."""
+    def __new__(cls, node: Node) -> Form:
+        """The form of a <form> node; TypeError for another tag."""
+    @property
+    def node(self) -> Node:
+        """The <form> tag."""
+    @property
+    def action(self) -> str:
+        """The URL the form is sent to: the action attribute decoded and made absolute against the page URL, or the
+        page URL when the form has no action."""
+    @property
+    def method(self) -> str:
+        """"get" (the default), "post" or "dialog", in lower case."""
+    @property
+    def enctype(self) -> str:
+        """"application/x-www-form-urlencoded" (the default), "multipart/form-data" or "text/plain"."""
+    def controls(self) -> list[Node]:
+        """The controls of the form in document order: the input, select, textarea and button tags inside it, and
+        those outside it that name it with form="id"."""
+    def fields(self, submitter: Node | None = None) -> list[tuple[str, str]]:
+        """The (name, value) pairs a browser sends when the form is submitted, in document order: ready for
+        urllib.parse.urlencode(form.fields()) or requests' data=. Submit buttons are sent only as the submitter;
+        disabled and nameless controls, unchecked boxes and file inputs are left out."""
     def __eq__(self, other: object) -> bool: ...
     def __hash__(self) -> int: ...
 

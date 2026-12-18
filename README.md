@@ -60,6 +60,8 @@ tag.text              # visible text, entities decoded, whitespace collapsed
 tag.text_line_breaks  # <br> and block elements -> new lines, <p> and headings -> paragraphs
 tag.attr("data-src")  # decoded value, "" when missing; attr_raw(): as written
 tag.attrs             # {"href": "...", "class": "..."}
+tag.attributes()      # [Attribute], in source order: .name (lower case), .value (decoded), .body (as written),
+                      #   .has_value; for name, value in tag.attributes(): ...
 tag.href, tag.src     # absolute URLs; href_from(base) / src_from(base)
 tag.mailto, tag.tel   # the address of a mailto: link, the number of a tel: link
 tag.body, tag.outer_html, tag.source   # inner HTML, the whole element, the opening tag
@@ -71,6 +73,30 @@ tag.find_parent("table"), tag.find_next("h2"), tag.text_after_until("br")
 # the whole document
 len(doc), doc[0], doc[-1], list(doc)    # every tag, comments included
 ```
+
+### Forms
+
+A form and what a browser would send when it is submitted:
+
+```python
+form = doc.find("input", attr=("name", "username")).form()   # or doc.forms()[0], or form_tag.form()
+form.action      # absolute URL: the action attribute, or the page URL
+form.method      # "get" (the default), "post" or "dialog"
+form.enctype     # "application/x-www-form-urlencoded" (the default), "multipart/form-data" or "text/plain"
+form.controls()  # the input, select, textarea and button tags of the form, also outside it with form="id"
+form.node        # the <form> tag
+
+fields = form.fields()          # [(name, value), ...] in document order
+fields = form.fields(button)    # with the submit button that is "clicked" (an ASP.NET postback often needs it)
+requests.post(form.action, data=fields)              # or urllib.parse.urlencode(fields)
+```
+
+`fields()` follows the HTML standard: controls without a name and disabled ones (also inside `<fieldset disabled>`)
+are left out; a checkbox or radio button is sent only when checked, with its value or `on` (of the radio buttons with
+one name only the last checked one); a `select` sends its selected options (one without `multiple`: the last selected,
+or the first enabled option when none is); an option without `value` sends its text; a `textarea` sends its text; line
+breaks are sent as CR LF; text fields drop line breaks, `url` and `email` are trimmed; submit and image buttons are sent
+only as the submitter (`name.x=0`, `name.y=0` for an image); file inputs are left out.
 
 To use the Rust package where it is installed and this one elsewhere:
 
@@ -101,7 +127,10 @@ tree construction (no implied `<tbody>` or `<html>`), and documents are read-onl
 `tests/test_conformance.py` runs the conformance data of the other ports: on 121 pages (fixtures, broken markup,
 cut-off pages, CR LF, 600-deep nesting, ...) every tag's name, position, text, text with line breaks, attributes,
 navigation and links, and 569 XPath / CSS queries on the document and from three tags of each page, must give exactly
-what z3l.FastHtmlParser (.NET) gives. `tests/test_api.py` is the test suite of the Rust-backed package, unchanged.
+what z3l.FastHtmlParser (.NET) gives. `tests/test_conformance_features.py` does the same for `attributes()`, the forms
+and `form()` on those pages and on 492 more (the HTML snippets of the .NET feature tests): the data in
+`testdata/features` is written by `tools/conformance` (see its README). `tests/test_api.py` is the test suite of the
+Rust-backed package, unchanged.
 
 ## Benchmarks
 
