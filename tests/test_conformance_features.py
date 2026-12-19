@@ -121,8 +121,8 @@ def test_json_ld(page, expected):
 
 
 def article_json(article):
-    """The fields of tools/conformance/Features.cs. length is .NET's: UTF-16 code units of the text with the line
-    breaks of Environment.NewLine, which was "\r\n" where the data was made (the text itself is written with "\n")."""
+    """The fields of tools/conformance/Features.cs. length is .NET's, in UTF-16 code units (ReadableArticle.length is
+    len(), in code points)."""
     if article is None:
         return None
     return {
@@ -135,7 +135,7 @@ def article_json(article):
         "language": article.language,
         "content": article.content,
         "textContent": article.text_content,
-        "length": utf16_length(article.text_content) + article.text_content.count("\n"),
+        "length": utf16_length(article.text_content),
     }
 
 
