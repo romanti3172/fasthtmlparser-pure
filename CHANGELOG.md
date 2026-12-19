@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.0 (2026-12-19)
 
 - `Node.attributes()`: every attribute of a tag in source order as `Attribute` objects, as a browser reads them:
   `name` in lower case, `value` decoded, `body` as written, `has_value`; of a repeated name only the first one;
