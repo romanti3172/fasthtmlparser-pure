@@ -179,6 +179,10 @@ def _escaped_path(u, mode=MODE_PATH):
             pass
     if u.path == b"*":
         return b"*"
+    if not u.raw_path:
+        # no raw path: the path was written as net/url escapes it, "%27" included, which System.Uri shows as written
+        # (the display mode would write it as "'")
+        return escape(u.path, MODE_PATH)
     return escape(u.path, mode)
 
 
@@ -335,7 +339,7 @@ def resolve_reference(base, ref):
     if not ref.scheme:
         url.scheme = base.scheme
     if ref.scheme or ref.host or ref.user is not None:
-        _set_path(url, _resolve_path(_escaped_path(ref), b""))
+        _set_path(url, _resolve_path(_escaped_path(ref, MODE_DISPLAY_PATH), b""))
         return url
     if ref.opaque:
         url.user = None
@@ -356,7 +360,8 @@ def resolve_reference(base, ref):
         return url
     url.host = base.host
     url.user = base.user
-    _set_path(url, _resolve_path(_escaped_path(base), _escaped_path(ref)))
+    # the paths as written (System.Uri keeps "%27" and "(" as they are)
+    _set_path(url, _resolve_path(_escaped_path(base, MODE_DISPLAY_PATH), _escaped_path(ref, MODE_DISPLAY_PATH)))
     return url
 
 

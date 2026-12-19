@@ -102,3 +102,30 @@ extruct 0.18.0, beautifulsoup4 4.15.0, lxml 6.2.1; the pages of the .NET JsonLdB
 extruct's lxml heap is not visible to tracemalloc. guardian-1, nytimes-5, schema-org-context-object, theverge and
 wikipedia-2 are left out: their blocks are in CDATA, which extruct (JSONDecodeError) and json.loads cannot read;
 json_ld() reads them all without errors.
+
+## Article (Readability)
+
+Results of `python bench/bench_article.py <mozilla/readability>/test/test-pages` (2026-12-18, AMD Ryzen 7 3800X, Windows 10, readability-lxml 0.9, trafilatura 2.4.0, readabilipy 0.3.0 in its pure-Python mode, lxml 6.2.1). From the HTML string to the article; the best of three rounds per page. tracemalloc does not see the C heap of lxml.
+
+Python 3.14.10 (CPython), Windows, AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD; 130 pages, 24.5 MB
+
+| Mozilla's 130 test pages | fasthtmlparser_pure | readability-lxml | trafilatura | readabilipy (pure Python) |
+|---|---:|---:|---:|---:|
+| all pages, total | 3.10 s | 11.53 s (3.7x) | 6.52 s (2.1x) | 48.38 s (16x) |
+| median page | 17.5 ms | 49.3 ms (2.8x) | 31.9 ms (1.8x) | 254.5 ms (15x) |
+| largest page (yahoo-2, 1,592 KB) | 46 ms | 296 ms (6.4x) | 275 ms (5.9x) | 2,224 ms (48x) |
+| Ars Technica, 54 KB | 8.8 ms | 38.3 ms (4.4x) | 20.4 ms (2.3x) | 168.0 ms (19x) |
+| Medium, 116 KB | 19.9 ms | 58.0 ms (2.9x) | 27.8 ms (1.4x) | 332.2 ms (17x) |
+| Wikipedia, 238 KB | 109.7 ms | 289.8 ms (2.6x) | 181.5 ms (1.7x) | 929.7 ms (8.5x) |
+| New York Times, 301 KB | 31.0 ms | 81.9 ms (2.6x) | 77.3 ms (2.5x) | 718.6 ms (23x) |
+| The Guardian, 1,133 KB | 30.3 ms | 216.8 ms (7.2x) | 59.1 ms (2.0x) | 498.5 ms (16x) |
+
+| peak memory (tracemalloc) | fasthtmlparser_pure | readability-lxml | trafilatura | readabilipy (pure Python) |
+|---|---:|---:|---:|---:|
+| median page | 518 KB | 319 KB (0.62x) | 517 KB (1.00x) | 1,474 KB (2.8x) |
+| largest page (yahoo-2) | 1,563 KB | 4,777 KB (3.1x) | 7,975 KB (5.1x) | 13,473 KB (8.6x) |
+| Ars Technica | 322 KB | 164 KB (0.51x) | 285 KB (0.89x) | 783 KB (2.4x) |
+| Medium | 647 KB | 349 KB (0.54x) | 598 KB (0.92x) | 1,460 KB (2.3x) |
+| Wikipedia | 2,475 KB | 764 KB (0.31x) | 1,205 KB (0.49x) | 4,010 KB (1.6x) |
+| New York Times | 1,250 KB | 906 KB (0.72x) | 1,520 KB (1.2x) | 3,977 KB (3.2x) |
+| The Guardian | 844 KB | 3,401 KB (4.0x) | 5,684 KB (6.7x) | 7,669 KB (9.1x) |

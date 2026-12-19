@@ -35,10 +35,19 @@
   System.Text.Json accepts with the options of the .NET version (checked against it on 32,000 random blocks, and
   the whole of `json_ld()` on 14,000 random pages); plain JSON goes through the stdlib `json` (C), the rest through
   a reader of its own. No new dependency.
-- Links resolved as System.Uri shows them (`href`, `src`, `action`, Markdown, Sanitize and JSON-LD): non-ASCII chars
-  that may not stand in an IRI (U+0080..U+009F, U+FFFD and the other specials, noncharacters, private use outside
-  the query) stay percent-escaped, an IPv6 host keeps its brackets, and a control char in the fragment is kept as it
-  is (it was `%0A`).
+- `Document.article()` and `article(html, url=None)`: the main content of a page by the method of Mozilla's
+  Readability, the results of z3l.FastHtmlParser's `Article()` char for char. `ReadableArticle` has `title`,
+  `byline`, `excerpt`, `site_name`, `published_time`, `image` (JSON-LD first, then Open Graph, Twitter and Dublin Core
+  meta tags, then the page), `language`, `content` (clean HTML written by the sanitizer, links and lazy images
+  absolute), `text_content`, `markdown` and `length`. `Document.is_probably_readable()` and
+  `is_probably_readable(html)` (keyword options `min_content_length=140`, `min_score=20.0`): Readability's quick test.
+  The page is not changed and the text is counted in one pass: linear time on any markup. Checked against the .NET
+  data on 613 pages and on the 130 test pages of Mozilla Readability.
+- Links resolved as System.Uri shows them (`href`, `src`, `action`, Markdown, Sanitize, JSON-LD and Article): an
+  escaped reserved char in a relative path stays escaped (`/wiki/New_Zealand%27s` keeps `%27`; it became `'`);
+  non-ASCII chars that may not stand in an IRI (U+0080..U+009F, U+FFFD and the other specials, noncharacters,
+  private use outside the query) stay percent-escaped, an IPv6 host keeps its brackets, and a control char in the
+  fragment is kept as it is (it was `%0A`).
 - A relative link that ends with an empty fragment (`#`, `page#`) keeps its `#` when it is resolved, as System.Uri
   does (it got the page's own fragment, or none).
 - `href`, `src` and the form `action` resolve relative links that net/url refused as System.Uri does: with control
