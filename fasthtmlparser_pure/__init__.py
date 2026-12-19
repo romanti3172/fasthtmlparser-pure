@@ -45,7 +45,7 @@ from ._sanitize import (
     URL_ATTRIBUTES as SANITIZE_URL_ATTRIBUTES,
 )
 
-__version__ = "0.1.5"
+__version__ = "1.10.0"
 
 __all__ = [
     "Attribute",
