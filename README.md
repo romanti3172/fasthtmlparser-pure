@@ -3,8 +3,6 @@
 [![CI](https://github.com/romanti3172/fasthtmlparser-pure/actions/workflows/ci.yml/badge.svg)](https://github.com/romanti3172/fasthtmlparser-pure/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/fasthtmlparser-pure.svg)](https://pypi.org/project/fasthtmlparser-pure/)
 
-**Website:** [fasthtmlparser.com](https://fasthtmlparser.com): try the parser on any page, documentation and every language.
-
 A fast HTML / XML parser for scraping, with **XPath 1.0** and **CSS selectors**, in **pure Python**: a port of
 [z3l.FastHtmlParser](https://github.com/romanti3172/z3l.FastHtmlParser) with no compiled code and no dependencies. It
 is built for extracting data, not for building a DOM: a page becomes a flat list of tags that hold only positions in
@@ -16,11 +14,50 @@ lxml, which is C. Where you can install compiled wheels, the Rust-backed
 package is for the places where you cannot: PyPy, Pyodide / the browser, restricted or embedded interpreters,
 platforms without wheels, vendoring a single folder.
 
+**[fasthtmlparser.com](https://fasthtmlparser.com)** · [Documentation](https://fasthtmlparser.com/docs) · [Benchmarks](#benchmarks) · [License](#license)
+
+## Features
+
+- **CSS selectors and XPath 1.0**: `doc.css(...)`, `doc.xpath(...)`, compiled and cached.
+- **Text as a reader sees it**, attributes decoded, links made absolute.
+- **Forms** as a browser submits them: `form.fields(None)`.
+- **HTML to Markdown** with tables, lists and code blocks: `doc.markdown()`.
+- **Article extraction** by the method of Mozilla's Readability: `doc.article()`.
+- **HTML sanitizer** for untrusted markup: `doc.sanitize()`.
+- **JSON-LD**: the schema.org products, prices and articles of a page: `doc.json_ld()`.
+- **The same results** as the .NET original and the ports to [other languages](https://fasthtmlparser.com/#languages), checked on the same test pages.
+
+## Install
+
 ```
 pip install fasthtmlparser-pure
 ```
 
 Python 3.10 or later, CPython or PyPy; no dependencies.
+
+## Quick start
+
+```python
+import fasthtmlparser_pure as fh
+
+html = '<article class="book"><h3><a href="b/1">A Light in the Attic</a></h3><p class="price">£51.77</p></article>'
+doc = fh.parse(html, url="https://example.com/")
+
+for book in doc.css("article.book"):
+    link = book.css_first("h3 a")
+    print(link.text, link.href, book.css_first("p.price").text)
+print(doc.markdown())
+```
+
+## Documentation
+
+- [Documentation](https://fasthtmlparser.com/docs) and [guides](https://fasthtmlparser.com/guides): HTML to Markdown, article
+  extraction, JSON-LD.
+- Try it without installing: [the tag tree, CSS and XPath of any page](https://fasthtmlparser.com/#try), [a page as Markdown for RAG](https://fasthtmlparser.com/html-to-markdown-for-rag).
+- Below: [the API in one page](#the-api-in-one-page), [forms](#forms), [markdown](#markdown), [sanitize](#sanitize), [structured data (JSON-LD)](#structured-data-json-ld), [article extraction (Readability)](#article-extraction-readability),
+  [benchmarks](#benchmarks).
+
+## The API in one page
 
 ```python
 import fasthtmlparser_pure as fh
@@ -381,10 +418,11 @@ python -m pytest
 
 ## License
 
-Same terms as [z3l.FastHtmlParser](https://github.com/romanti3172/z3l.FastHtmlParser): the
-[PolyForm Small Business License 1.0.0](https://polyformproject.org/licenses/small-business/1.0.0)
-(SPDX `PolyForm-Small-Business-1.0.0`), free for individuals and for companies with fewer than 100 people and
-under about USD 1 million revenue, including commercial use; see [LICENSE.md](LICENSE.md).
-Larger companies need a one-time [commercial license](https://github.com/romanti3172/z3l.FastHtmlParser/blob/main/COMMERCIAL-LICENSE.md)
-(USD 1,000, all z3l libraries): [pricing](https://fasthtmlparser.com/#pricing).
-Source-available, not an OSI open-source license.
+**Source-available.** Free for individuals and for companies with fewer than 100 people and under about USD 1 million
+annual revenue, commercial use included. Larger organizations pay once: USD 1,000 for every z3l library, all versions
+([commercial license](https://github.com/romanti3172/z3l.FastHtmlParser/blob/main/COMMERCIAL-LICENSE.md),
+[pricing](https://fasthtmlparser.com/#pricing)).
+
+The free part is the [PolyForm Small Business License 1.0.0](https://polyformproject.org/licenses/small-business/1.0.0)
+(SPDX `PolyForm-Small-Business-1.0.0`) with additional permissions: see [LICENSE.md](LICENSE.md). It is not an
+OSI open-source license.
